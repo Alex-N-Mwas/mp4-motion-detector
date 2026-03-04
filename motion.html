@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DanceMocap — Motion Capture Studio</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg: #080c10;
+    --surface: #0d1117;
+    --panel: #111820;
+    --border: #1e2d3d;
+    --accent: #00e5ff;
+    --accent2: #ff3d71;
+    --accent3: #aaff00;
+    --text: #e0eaf5;
+    --muted: #4a6280;
+    --joint-default: #1e2d3d;
+    --joint-hover: #00e5ff33;
+    --joint-selected: #00e5ff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Space Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid noise overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: 
+      repeating-linear-gradient(0deg, transparent, transparent 39px, #ffffff04 40px),
+      repeating-linear-gradient(90deg, transparent, transparent 39px, #ffffff04 40px);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.2rem 2rem;
+    border-bottom: 1px solid var(--border);
+    background: #080c10ee;
+    backdrop-filter: blur(10px);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 1.4rem;
+    letter-spacing: -0.02em;
+  }
+
+  .logo span { color: var(--accent); }
+
+  .status-bar {
+    display: flex;
+    gap: 1.5rem;
+    font-size: 0.7rem;
+    color: var(--muted);
+    align-items: center;
+  }
+
+  .status-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--muted);
+    display: inline-block;
+    margin-right: 5px;
+  }
+  .status-dot.active { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); animation: pulse 1.5s infinite; }
+  .status-dot.recording { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); animation: pulse 0.8s infinite; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .main {
+    display: grid;
+    grid-template-columns: 300px 1fr 300px;
+    grid-template-rows: 1fr auto;
+    min-height: calc(100vh - 65px);
+    gap: 0;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* LEFT PANEL - Joint Selection */
+  .panel-left {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 1.5rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+  }
+
+  .panel-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+    padding-bottom: 0.8rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .joint-groups { display: flex; flex-direction: column; gap: 1rem; }
+
+  .joint-group-label {
+    font-size: 0.6rem;
+    color: var(--accent);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-bottom: 0.5rem;
+  }
+
+  .joint-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+  .joint-btn {
+    background: var(--joint-default);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 8px 10px;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.6rem;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.15s;
+    text-align: left;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .joint-btn:hover {
+    background: var(--joint-hover);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .joint-btn.selected {
+    background: #00e5ff15;
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: 0 0 12px #00e5ff22;
+  }
+
+  .joint-btn.selected::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: var(--accent);
+  }
+
+  .select-actions { display: flex; gap: 8px; }
+
+  .btn-small {
+    flex: 1;
+    padding: 7px;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.6rem;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.15s;
+  }
+
+  .btn-small:hover { border-color: var(--accent); color: var(--accent); }
+
+  .selected-count {
+    font-size: 0.65rem;
+    color: var(--muted);
+    text-align: center;
+  }
+  .selected-count span { color: var(--accent); font-weight: 700; }
+
+  /* CENTER */
+  .panel-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 1.5rem;
+    gap: 1rem;
+    background: var(--surface);
+  }
+
+  .video-container {
+    position: relative;
+    width: 100%;
+    max-width: 680px;
+    aspect-ratio: 16/9;
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  #videoEl {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+  }
+
+  #canvasEl {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .video-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .upload-icon {
+    width: 60px; height: 60px;
+    border: 2px dashed var(--muted);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    color: var(--muted);
+    transition: all 0.3s;
+  }
+
+  .video-placeholder:hover .upload-icon {
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: 0 0 20px #00e5ff22;
+  }
+
+  .drop-zone {
+    cursor: pointer;
+  }
+
+  .timeline-container {
+    width: 100%;
+    max-width: 680px;
+  }
+
+  .timeline {
+    width: 100%;
+    height: 6px;
+    background: var(--panel);
+    border-radius: 3px;
+    position: relative;
+    cursor: pointer;
+    border: 1px solid var(--border);
+  }
+
+  .timeline-progress {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 3px;
+    width: 0%;
+    transition: width 0.1s;
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .controls {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    width: 100%;
+    max-width: 680px;
+  }
+
+  .ctrl-btn {
+    padding: 10px 20px;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.7rem;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.15s;
+    border: 1px solid;
+    letter-spacing: 0.05em;
+  }
+
+  .ctrl-btn.primary {
+    background: var(--accent);
+    color: #000;
+    border-color: var(--accent);
+    font-weight: 700;
+  }
+  .ctrl-btn.primary:hover { box-shadow: 0 0 20px #00e5ff55; }
+  .ctrl-btn.primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .ctrl-btn.danger {
+    background: transparent;
+    color: var(--accent2);
+    border-color: var(--accent2);
+  }
+  .ctrl-btn.danger:hover { background: var(--accent2); color: #fff; box-shadow: 0 0 15px #ff3d7144; }
+  .ctrl-btn.danger:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .ctrl-btn.export-btn {
+    background: transparent;
+    color: var(--accent3);
+    border-color: var(--accent3);
+    margin-left: auto;
+  }
+  .ctrl-btn.export-btn:hover { background: var(--accent3); color: #000; box-shadow: 0 0 15px #aaff0044; }
+  .ctrl-btn.export-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .time-display {
+    font-size: 0.7rem;
+    color: var(--muted);
+    min-width: 100px;
+  }
+
+  /* RIGHT PANEL - Data output */
+  .panel-right {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    padding: 1.5rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+  }
+
+  .data-section { display: flex; flex-direction: column; gap: 0.8rem; }
+
+  .data-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1rem;
+    font-size: 0.65rem;
+  }
+
+  .data-card-label {
+    color: var(--muted);
+    margin-bottom: 0.5rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-size: 0.6rem;
+  }
+
+  .data-value { color: var(--accent); font-size: 0.75rem; }
+  .data-value.green { color: var(--accent3); }
+  .data-value.red { color: var(--accent2); }
+
+  .joint-live-list { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto; }
+
+  .joint-live-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 8px;
+    background: var(--panel);
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    font-size: 0.6rem;
+  }
+
+  .joint-live-item .jname { color: var(--muted); }
+  .joint-live-item .jcoords { color: var(--accent); font-size: 0.55rem; }
+
+  .export-section { margin-top: auto; }
+
+  .export-format-tabs { display: flex; gap: 6px; margin-bottom: 1rem; }
+  .format-tab {
+    flex: 1;
+    padding: 7px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.6rem;
+    cursor: pointer;
+    border-radius: 4px;
+    text-align: center;
+    transition: all 0.15s;
+  }
+  .format-tab.active { background: #00e5ff15; border-color: var(--accent); color: var(--accent); }
+
+  #exportPreview {
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1rem;
+    font-size: 0.6rem;
+    color: var(--accent3);
+    font-family: 'Space Mono', monospace;
+    max-height: 160px;
+    overflow-y: auto;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  /* Frame counter bar */
+  .recording-bar {
+    display: none;
+    align-items: center;
+    gap: 1rem;
+    padding: 8px 16px;
+    background: #ff3d7111;
+    border: 1px solid var(--accent2);
+    border-radius: 4px;
+    font-size: 0.7rem;
+    width: 100%;
+    max-width: 680px;
+  }
+  .recording-bar.visible { display: flex; }
+  .rec-label { color: var(--accent2); font-weight: 700; }
+  .frame-count { color: var(--text); margin-left: auto; }
+
+  /* Loading overlay */
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: #000000cc;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 1rem;
+    z-index: 10;
+  }
+  .loading-overlay.visible { display: flex; }
+  .spinner {
+    width: 40px; height: 40px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .notification {
+    position: fixed;
+    bottom: 2rem;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: var(--panel);
+    border: 1px solid var(--accent);
+    padding: 12px 24px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    color: var(--accent);
+    z-index: 1000;
+    transition: transform 0.3s;
+    box-shadow: 0 0 30px #00e5ff22;
+  }
+  .notification.show { transform: translateX(-50%) translateY(0); }
+  .notification.error { border-color: var(--accent2); color: var(--accent2); box-shadow: 0 0 30px #ff3d7122; }
+
+  input[type="file"] { display: none; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Dance<span>Mocap</span></div>
+  <div class="status-bar">
+    <div id="statusText"><span class="status-dot" id="statusDot"></span>AWAITING VIDEO</div>
+    <div>FPS: <span id="fpsDisplay">--</span></div>
+    <div>FRAMES: <span id="totalFrames">0</span></div>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- LEFT: Joint Selection -->
+  <div class="panel-left">
+    <div class="panel-title">// Joint Selection</div>
+    <div class="select-actions">
+      <button class="btn-small" onclick="selectAll()">SELECT ALL</button>
+      <button class="btn-small" onclick="clearAll()">CLEAR</button>
+    </div>
+    <div class="selected-count">Selected: <span id="selectedCount">0</span> joints</div>
+
+    <div class="joint-groups">
+      <div>
+        <div class="joint-group-label">▸ Face</div>
+        <div class="joint-grid">
+          <button class="joint-btn" data-joint="nose" onclick="toggleJoint(this)">NOSE</button>
+          <button class="joint-btn" data-joint="left_eye" onclick="toggleJoint(this)">L.EYE</button>
+          <button class="joint-btn" data-joint="right_eye" onclick="toggleJoint(this)">R.EYE</button>
+          <button class="joint-btn" data-joint="mouth_left" onclick="toggleJoint(this)">L.MOUTH</button>
+        </div>
+      </div>
+      <div>
+        <div class="joint-group-label">▸ Upper Body</div>
+        <div class="joint-grid">
+          <button class="joint-btn" data-joint="left_shoulder" onclick="toggleJoint(this)">L.SHOULDER</button>
+          <button class="joint-btn" data-joint="right_shoulder" onclick="toggleJoint(this)">R.SHOULDER</button>
+          <button class="joint-btn" data-joint="left_elbow" onclick="toggleJoint(this)">L.ELBOW</button>
+          <button class="joint-btn" data-joint="right_elbow" onclick="toggleJoint(this)">R.ELBOW</button>
+          <button class="joint-btn" data-joint="left_wrist" onclick="toggleJoint(this)">L.WRIST</button>
+          <button class="joint-btn" data-joint="right_wrist" onclick="toggleJoint(this)">R.WRIST</button>
+        </div>
+      </div>
+      <div>
+        <div class="joint-group-label">▸ Core</div>
+        <div class="joint-grid">
+          <button class="joint-btn" data-joint="left_hip" onclick="toggleJoint(this)">L.HIP</button>
+          <button class="joint-btn" data-joint="right_hip" onclick="toggleJoint(this)">R.HIP</button>
+        </div>
+      </div>
+      <div>
+        <div class="joint-group-label">▸ Lower Body</div>
+        <div class="joint-grid">
+          <button class="joint-btn" data-joint="left_knee" onclick="toggleJoint(this)">L.KNEE</button>
+          <button class="joint-btn" data-joint="right_knee" onclick="toggleJoint(this)">R.KNEE</button>
+          <button class="joint-btn" data-joint="left_ankle" onclick="toggleJoint(this)">L.ANKLE</button>
+          <button class="joint-btn" data-joint="right_ankle" onclick="toggleJoint(this)">R.ANKLE</button>
+          <button class="joint-btn" data-joint="left_foot_index" onclick="toggleJoint(this)">L.FOOT</button>
+          <button class="joint-btn" data-joint="right_foot_index" onclick="toggleJoint(this)">R.FOOT</button>
+        </div>
+      </div>
+      <div>
+        <div class="joint-group-label">▸ Hands (Fingers)</div>
+        <div class="joint-grid">
+          <button class="joint-btn" data-joint="left_thumb" onclick="toggleJoint(this)">L.THUMB</button>
+          <button class="joint-btn" data-joint="right_thumb" onclick="toggleJoint(this)">R.THUMB</button>
+          <button class="joint-btn" data-joint="left_pinky" onclick="toggleJoint(this)">L.PINKY</button>
+          <button class="joint-btn" data-joint="right_pinky" onclick="toggleJoint(this)">R.PINKY</button>
+          <button class="joint-btn" data-joint="left_index" onclick="toggleJoint(this)">L.INDEX</button>
+          <button class="joint-btn" data-joint="right_index" onclick="toggleJoint(this)">R.INDEX</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CENTER: Video + Controls -->
+  <div class="panel-center">
+    <div class="video-container" id="dropZone">
+      <video id="videoEl" playsinline></video>
+      <canvas id="canvasEl"></canvas>
+      <div class="video-placeholder" id="placeholder" onclick="document.getElementById('fileInput').click()">
+        <div class="upload-icon">▲</div>
+        <div>UPLOAD DANCE VIDEO</div>
+        <div style="font-size:0.6rem;color:#2a3a4a">Click or drag & drop · MP4, MOV, WEBM</div>
+      </div>
+      <div class="loading-overlay" id="loadingOverlay">
+        <div class="spinner"></div>
+        <div style="font-size:0.7rem;color:var(--muted)">LOADING MEDIAPIPE...</div>
+      </div>
+    </div>
+
+    <div class="recording-bar" id="recordingBar">
+      <span class="status-dot recording"></span>
+      <span class="rec-label">● CAPTURING</span>
+      <span style="color:var(--muted);font-size:0.65rem">Recording joint positions at every frame</span>
+      <span class="frame-count">FRAMES: <span id="captureFrameCount">0</span></span>
+    </div>
+
+    <div class="timeline-container">
+      <div class="timeline" id="timeline" onclick="seekVideo(event)">
+        <div class="timeline-progress" id="timelineProgress"></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <input type="file" id="fileInput" accept="video/*" onchange="loadVideo(event)">
+      <button class="ctrl-btn primary" id="analyzeBtn" onclick="startAnalysis()" disabled>▶ ANALYZE</button>
+      <button class="ctrl-btn danger" id="stopBtn" onclick="stopAnalysis()" disabled>■ STOP</button>
+      <span class="time-display" id="timeDisplay">0:00 / 0:00</span>
+      <button class="ctrl-btn export-btn" id="exportBtn" onclick="exportMotion()" disabled>↓ EXPORT</button>
+    </div>
+  </div>
+
+  <!-- RIGHT: Live Data + Export -->
+  <div class="panel-right">
+    <div class="panel-title">// Motion Data</div>
+
+    <div class="data-section">
+      <div class="data-card">
+        <div class="data-card-label">Recording Status</div>
+        <div class="data-value" id="captureStatus">IDLE</div>
+      </div>
+      <div class="data-card">
+        <div class="data-card-label">Frames Captured</div>
+        <div class="data-value green" id="framesCaptured">0</div>
+      </div>
+      <div class="data-card">
+        <div class="data-card-label">Duration Captured</div>
+        <div class="data-value" id="durationCaptured">0.00s</div>
+      </div>
+    </div>
+
+    <div class="panel-title" style="margin-top:0.5rem">// Live Joint Positions</div>
+    <div class="joint-live-list" id="jointLiveList">
+      <div style="font-size:0.6rem;color:var(--muted);text-align:center;padding:1rem">No joints detected yet</div>
+    </div>
+
+    <div class="panel-title" style="margin-top:0.5rem">// Export Format</div>
+    <div class="export-format-tabs">
+      <div class="format-tab active" data-fmt="json" onclick="setFormat(this)">JSON</div>
+      <div class="format-tab" data-fmt="bvh" onclick="setFormat(this)">BVH</div>
+      <div class="format-tab" data-fmt="vrm" onclick="setFormat(this)">VRM-JS</div>
+    </div>
+
+    <div id="exportPreview" style="color:var(--muted);font-size:0.6rem">
+// Preview appears after export...
+// JSON: raw keyframe data
+// BVH: BioVision Hierarchy (for VRM)
+// VRM-JS: Three.js/VRM code snippet
+    </div>
+
+    <div style="margin-top:0.8rem">
+      <button class="ctrl-btn export-btn" style="width:100%;text-align:center" id="downloadBtn" onclick="downloadMotion()" disabled>↓ DOWNLOAD FILE</button>
+    </div>
+  </div>
+
+</div>
+
+<div class="notification" id="notification"></div>
+
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+<script>
+// ===== STATE =====
+const JOINT_INDICES = {
+  nose: 0, left_eye: 2, right_eye: 5, mouth_left: 9,
+  left_shoulder: 11, right_shoulder: 12,
+  left_elbow: 13, right_elbow: 14,
+  left_wrist: 15, right_wrist: 16,
+  left_pinky: 17, right_pinky: 18,
+  left_index: 19, right_index: 20,
+  left_thumb: 21, right_thumb: 22,
+  left_hip: 23, right_hip: 24,
+  left_knee: 25, right_knee: 26,
+  left_ankle: 27, right_ankle: 28,
+  left_foot_index: 31, right_foot_index: 32
+};
+
+let selectedJoints = new Set();
+let isAnalyzing = false;
+let capturedFrames = [];
+let pose = null;
+let videoEl = document.getElementById('videoEl');
+let canvasEl = document.getElementById('canvasEl');
+let ctx = canvasEl.getContext('2d');
+let frameCount = 0;
+let lastTime = 0;
+let fps = 0;
+let currentFormat = 'json';
+let exportData = null;
+let animFrame = null;
+
+// ===== JOINT SELECTION =====
+function toggleJoint(btn) {
+  const j = btn.dataset.joint;
+  if (selectedJoints.has(j)) {
+    selectedJoints.delete(j);
+    btn.classList.remove('selected');
+  } else {
+    selectedJoints.add(j);
+    btn.classList.add('selected');
+  }
+  document.getElementById('selectedCount').textContent = selectedJoints.size;
+}
+
+function selectAll() {
+  document.querySelectorAll('.joint-btn').forEach(btn => {
+    btn.classList.add('selected');
+    selectedJoints.add(btn.dataset.joint);
+  });
+  document.getElementById('selectedCount').textContent = selectedJoints.size;
+}
+
+function clearAll() {
+  document.querySelectorAll('.joint-btn').forEach(btn => btn.classList.remove('selected'));
+  selectedJoints.clear();
+  document.getElementById('selectedCount').textContent = 0;
+}
+
+// ===== VIDEO LOADING =====
+function loadVideo(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  videoEl.src = url;
+  videoEl.load();
+  videoEl.onloadedmetadata = () => {
+    document.getElementById('placeholder').style.display = 'none';
+    videoEl.style.opacity = '1';
+    canvasEl.width = videoEl.videoWidth;
+    canvasEl.height = videoEl.videoHeight;
+    document.getElementById('analyzeBtn').disabled = false;
+    updateTimeDisplay();
+    notify('Video loaded: ' + file.name);
+  };
+  videoEl.ontimeupdate = updateTimeDisplay;
+}
+
+// Drag and drop
+const dropZone = document.getElementById('dropZone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); });
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('video/')) {
+    const dt = new DataTransfer();
+    dt.items.add(f);
+    document.getElementById('fileInput').files = dt.files;
+    loadVideo({ target: { files: [f] } });
+  }
+});
+
+function updateTimeDisplay() {
+  const cur = videoEl.currentTime || 0;
+  const dur = videoEl.duration || 0;
+  document.getElementById('timeDisplay').textContent = `${fmt(cur)} / ${fmt(dur)}`;
+  if (dur) document.getElementById('timelineProgress').style.width = (cur/dur*100) + '%';
+}
+
+function seekVideo(e) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  const ratio = (e.clientX - rect.left) / rect.width;
+  videoEl.currentTime = ratio * videoEl.duration;
+}
+
+function fmt(s) {
+  const m = Math.floor(s/60);
+  const sc = Math.floor(s%60);
+  return `${m}:${sc.toString().padStart(2,'0')}`;
+}
+
+// ===== MEDIAPIPE =====
+async function initPose() {
+  document.getElementById('loadingOverlay').classList.add('visible');
+  pose = new Pose({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`});
+  pose.setOptions({
+    modelComplexity: 1,
+    smoothLandmarks: true,
+    enableSegmentation: false,
+    smoothSegmentation: false,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  });
+  pose.onResults(onResults);
+  await pose.initialize();
+  document.getElementById('loadingOverlay').classList.remove('visible');
+}
+
+// ===== ANALYSIS =====
+async function startAnalysis() {
+  if (selectedJoints.size === 0) { notify('Select at least one joint first!', true); return; }
+  if (!videoEl.src) { notify('Upload a video first!', true); return; }
+  if (!pose) await initPose();
+
+  capturedFrames = [];
+  frameCount = 0;
+  isAnalyzing = true;
+
+  document.getElementById('analyzeBtn').disabled = true;
+  document.getElementById('stopBtn').disabled = false;
+  document.getElementById('exportBtn').disabled = true;
+  document.getElementById('downloadBtn').disabled = true;
+  document.getElementById('recordingBar').classList.add('visible');
+  document.getElementById('captureStatus').textContent = 'CAPTURING';
+  document.getElementById('captureStatus').className = 'data-value red';
+
+  setStatus('CAPTURING', 'recording');
+  videoEl.currentTime = 0;
+  videoEl.play();
+  processFrames();
+}
+
+function processFrames() {
+  if (!isAnalyzing || videoEl.ended || videoEl.paused && videoEl.currentTime >= videoEl.duration) {
+    if (isAnalyzing) stopAnalysis();
+    return;
+  }
+  pose.send({image: videoEl}).then(() => {
+    // FPS calc
+    const now = performance.now();
+    fps = Math.round(1000 / (now - lastTime));
+    lastTime = now;
+    document.getElementById('fpsDisplay').textContent = fps;
+    animFrame = requestAnimationFrame(processFrames);
+  });
+}
+
+function onResults(results) {
+  ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+  ctx.drawImage(results.image, 0, 0, canvasEl.width, canvasEl.height);
+
+  if (!results.poseLandmarks) return;
+  const lm = results.poseLandmarks;
+
+  // Draw skeleton connections (subtle)
+  const connections = [
+    [11,12],[11,13],[13,15],[12,14],[14,16],
+    [11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]
+  ];
+  ctx.strokeStyle = '#ffffff15';
+  ctx.lineWidth = 1.5;
+  connections.forEach(([a, b]) => {
+    const pa = lm[a], pb = lm[b];
+    if (pa && pb) {
+      ctx.beginPath();
+      ctx.moveTo(pa.x * canvasEl.width, pa.y * canvasEl.height);
+      ctx.lineTo(pb.x * canvasEl.width, pb.y * canvasEl.height);
+      ctx.stroke();
+    }
+  });
+
+  // Draw joints
+  const frameData = { time: videoEl.currentTime, joints: {} };
+  const liveListItems = [];
+
+  Object.entries(JOINT_INDICES).forEach(([name, idx]) => {
+    const p = lm[idx];
+    if (!p) return;
+    const x = p.x * canvasEl.width;
+    const y = p.y * canvasEl.height;
+    const isSelected = selectedJoints.has(name);
+
+    // Draw all joints faint, selected ones bright
+    ctx.beginPath();
+    ctx.arc(x, y, isSelected ? 7 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = isSelected ? '#00e5ff' : '#ffffff22';
+    ctx.fill();
+    if (isSelected) {
+      ctx.strokeStyle = '#00e5ffaa';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // label
+      ctx.fillStyle = '#00e5ff';
+      ctx.font = '9px Space Mono, monospace';
+      ctx.fillText(name.replace('_',' ').toUpperCase(), x + 9, y + 4);
+
+      frameData.joints[name] = { x: +p.x.toFixed(4), y: +p.y.toFixed(4), z: +p.z.toFixed(4), v: +p.visibility.toFixed(3) };
+      liveListItems.push({ name, x: p.x, y: p.y, z: p.z });
+    }
+  });
+
+  // Store frame
+  if (isAnalyzing) {
+    capturedFrames.push(frameData);
+    frameCount++;
+    document.getElementById('captureFrameCount').textContent = frameCount;
+    document.getElementById('framesCaptured').textContent = frameCount;
+    document.getElementById('totalFrames').textContent = frameCount;
+    document.getElementById('durationCaptured').textContent = videoEl.currentTime.toFixed(2) + 's';
+  }
+
+  // Update live list
+  const list = document.getElementById('jointLiveList');
+  if (liveListItems.length > 0) {
+    list.innerHTML = liveListItems.map(j => `
+      <div class="joint-live-item">
+        <span class="jname">${j.name.replace(/_/g,' ').toUpperCase()}</span>
+        <span class="jcoords">x:${j.x.toFixed(2)} y:${j.y.toFixed(2)} z:${j.z.toFixed(2)}</span>
+      </div>`).join('');
+  }
+}
+
+function stopAnalysis() {
+  isAnalyzing = false;
+  videoEl.pause();
+  if (animFrame) cancelAnimationFrame(animFrame);
+
+  document.getElementById('analyzeBtn').disabled = false;
+  document.getElementById('stopBtn').disabled = true;
+  document.getElementById('recordingBar').classList.remove('visible');
+  document.getElementById('captureStatus').textContent = capturedFrames.length > 0 ? 'COMPLETE' : 'IDLE';
+  document.getElementById('captureStatus').className = 'data-value green';
+  setStatus('READY', 'active');
+
+  if (capturedFrames.length > 0) {
+    document.getElementById('exportBtn').disabled = false;
+    document.getElementById('downloadBtn').disabled = false;
+    notify(`Captured ${capturedFrames.length} frames! Ready to export.`);
+  }
+}
+
+// ===== EXPORT =====
+function setFormat(tab) {
+  document.querySelectorAll('.format-tab').forEach(t => t.classList.remove('active'));
+  tab.classList.add('active');
+  currentFormat = tab.dataset.fmt;
+  if (exportData) updatePreview();
+}
+
+function exportMotion() {
+  if (capturedFrames.length === 0) { notify('No data captured!', true); return; }
+  exportData = buildExport(currentFormat);
+  updatePreview();
+  document.getElementById('downloadBtn').disabled = false;
+  notify('Export ready! Click Download to save.');
+}
+
+function buildExport(fmt) {
+  if (fmt === 'json') return buildJSON();
+  if (fmt === 'bvh') return buildBVH();
+  if (fmt === 'vrm') return buildVRMJS();
+}
+
+function buildJSON() {
+  return JSON.stringify({
+    version: "1.0",
+    source: "DanceMocap",
+    fps: fps || 30,
+    joints: Array.from(selectedJoints),
+    frameCount: capturedFrames.length,
+    duration: capturedFrames[capturedFrames.length-1]?.time || 0,
+    frames: capturedFrames
+  }, null, 2);
+}
+
+function buildBVH() {
+  const joints = Array.from(selectedJoints);
+  const bvhFPS = fps || 30;
+  let out = `HIERARCHY\nROOT Hips\n{\n  OFFSET 0.00 0.00 0.00\n  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation\n`;
+  joints.forEach(j => {
+    out += `  JOINT ${j}\n  {\n    OFFSET 0.00 0.00 0.00\n    CHANNELS 3 Zrotation Xrotation Yrotation\n  }\n`;
+  });
+  out += `}\nMOTION\nFrames: ${capturedFrames.length}\nFrame Time: ${(1/bvhFPS).toFixed(6)}\n`;
+  capturedFrames.forEach(frame => {
+    const hip = frame.joints['left_hip'] || frame.joints['right_hip'] || {x:0,y:0,z:0};
+    let line = `${(hip.x*100).toFixed(4)} ${((1-hip.y)*100).toFixed(4)} ${(hip.z*100).toFixed(4)} 0.0000 0.0000 0.0000`;
+    joints.forEach(j => {
+      const jd = frame.joints[j] || {x:0,y:0,z:0};
+      line += ` 0.0000 0.0000 0.0000`;
+    });
+    out += line + '\n';
+  });
+  return out;
+}
+
+function buildVRMJS() {
+  const joints = Array.from(selectedJoints);
+  return `// DanceMocap VRM Motion Data
+// Use with @pixiv/three-vrm + THREE.js
+// Frames: ${capturedFrames.length} | Joints: ${joints.join(', ')}
+
+import * as THREE from 'three';
+
+const MOCAP_DATA = ${JSON.stringify({
+  fps: fps||30,
+  joints,
+  frames: capturedFrames.map(f => ({t: f.time, j: f.joints}))
+}, null, 2)};
+
+// Apply to VRM
+function applyMocapToVRM(vrm, frameIndex) {
+  const frame = MOCAP_DATA.frames[frameIndex];
+  if (!frame) return;
+  
+  // Map MediaPipe landmarks to VRM bone names
+  const boneMap = {
+    left_shoulder: 'leftUpperArm',
+    right_shoulder: 'rightUpperArm',
+    left_elbow: 'leftLowerArm',
+    right_elbow: 'rightLowerArm',
+    left_wrist: 'leftHand',
+    right_wrist: 'rightHand',
+    left_hip: 'leftUpperLeg',
+    right_hip: 'rightUpperLeg',
+    left_knee: 'leftLowerLeg',
+    right_knee: 'rightLowerLeg',
+    left_ankle: 'leftFoot',
+    right_ankle: 'rightFoot',
+  };
+  
+  Object.entries(frame.j).forEach(([joint, pos]) => {
+    const boneName = boneMap[joint];
+    if (!boneName) return;
+    const bone = vrm.humanoid.getBoneNode(boneName);
+    if (!bone) return;
+    // pos.x, pos.y, pos.z are normalized 0-1 coords
+    // Apply rotation based on position changes
+    bone.position.set(
+      (pos.x - 0.5) * 2,
+      (1 - pos.y - 0.5) * 2,
+      pos.z * 2
+    );
+  });
+  
+  vrm.update(1 / MOCAP_DATA.fps);
+}
+
+// Animation loop example:
+let currentFrame = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  applyMocapToVRM(yourVRMInstance, currentFrame);
+  currentFrame = (currentFrame + 1) % MOCAP_DATA.frames.length;
+  renderer.render(scene, camera);
+}`;
+}
+
+function updatePreview() {
+  const pre = document.getElementById('exportPreview');
+  const preview = exportData ? exportData.substring(0, 800) + (exportData.length > 800 ? '\n\n// ... (truncated)' : '') : '';
+  pre.textContent = preview;
+}
+
+function downloadMotion() {
+  if (!exportData) { exportMotion(); }
+  const ext = currentFormat === 'bvh' ? '.bvh' : currentFormat === 'vrm' ? '.js' : '.json';
+  const mime = currentFormat === 'bvh' ? 'text/plain' : currentFormat === 'vrm' ? 'text/javascript' : 'application/json';
+  const blob = new Blob([exportData], {type: mime});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `dance_motion_${Date.now()}${ext}`;
+  a.click();
+  URL.revokeObjectURL(url);
+  notify('File downloaded!');
+}
+
+// ===== UI HELPERS =====
+function setStatus(text, type) {
+  const dot = document.getElementById('statusDot');
+  dot.className = 'status-dot' + (type ? ' ' + type : '');
+  document.getElementById('statusText').innerHTML = `<span class="status-dot ${type}"></span>${text}`;
+}
+
+function notify(msg, isError = false) {
+  const n = document.getElementById('notification');
+  n.textContent = msg;
+  n.className = 'notification' + (isError ? ' error' : '') + ' show';
+  setTimeout(() => n.classList.remove('show'), 3000);
+}
+
+// Video ended
+videoEl.addEventListener('ended', () => { if (isAnalyzing) stopAnalysis(); });
+</script>
+</body>
+</html>

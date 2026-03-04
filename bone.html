@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Dance Motion Capture</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+  <style>
+    body { text-align: center; background: #111; color: white; }
+    canvas { border: 2px solid cyan; }
+  </style>
+</head>
+<body>
+
+<h2>Upload Dance Video</h2>
+<input type="file" id="videoUpload" accept="video/*">
+
+<br><br>
+
+<video id="video" width="640" controls></video>
+<canvas id="canvas" width="640" height="480"></canvas>
+
+<script>
+const videoElement = document.getElementById('video');
+const canvasElement = document.getElementById('canvas');
+const canvasCtx = canvasElement.getContext('2d');
+
+let recordedMotion = [];
+let recording = false;
+
+const pose = new Pose({
+  locateFile: (file) => {
+    return `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`;
+  }
+});
+
+pose.setOptions({
+  modelComplexity: 1,
+  smoothLandmarks: true,
+  enableSegmentation: false,
+  minDetectionConfidence: 0.5,
+  minTrackingConfidence: 0.5
+});
+
+pose.onResults(results => {
+  canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+  canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+  if (results.poseLandmarks) {
+
+    drawConnectors(canvasCtx, results.poseLandmarks, POSE_CONNECTIONS, {color: 'cyan'});
+    drawLandmarks(canvasCtx, results.poseLandmarks, {color: 'red'});
+
+    // RECORD FRAME
+    if (recording) {
+      recordedMotion.push({
+        timestamp: Date.now(),
+        landmarks: results.poseLandmarks.map(lm => ({
+          x: lm.x,
+          y: lm.y,
+          z: lm.z,
+          visibility: lm.visibility
+        }))
+      });
+    }
+  }
+});
+
+document.getElementById('videoUpload').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  const url = URL.createObjectURL(file);
+  videoElement.src = url;
+  videoElement.play();
+
+  videoElement.onplay = async function() {
+    async function processFrame() {
+      await pose.send({image: videoElement});
+      requestAnimationFrame(processFrame);
+    }
+    processFrame();
+  };
+});
+
+// START RECORD BUTTON
+const startBtn = document.createElement("button");
+startBtn.innerText = "Start Recording";
+document.body.appendChild(startBtn);
+
+startBtn.onclick = () => {
+  recordedMotion = [];
+  recording = true;
+  console.log("Recording started...");
+};
+
+// STOP RECORD BUTTON
+const stopBtn = document.createElement("button");
+stopBtn.innerText = "Stop & Download";
+document.body.appendChild(stopBtn);
+
+stopBtn.onclick = () => {
+  recording = false;
+  console.log("Recording stopped");
+
+  const dataStr = "data:text/json;charset=utf-8," +
+    encodeURIComponent(JSON.stringify(recordedMotion));
+
+  const downloadAnchorNode = document.createElement('a');
+  downloadAnchorNode.setAttribute("href", dataStr);
+  downloadAnchorNode.setAttribute("download", "motion_capture.json");
+  document.body.appendChild(downloadAnchorNode);
+  downloadAnchorNode.click();
+  downloadAnchorNode.remove();
+};
+</script>
+
+</body>
+</html>

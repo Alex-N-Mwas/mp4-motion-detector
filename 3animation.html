@@ -1,0 +1,1587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FBX Animator Studio · BVH to FBX</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Unbounded:wght@300;400;700;900&display=swap');
+
+:root {
+  --bg: #0a0a0f;
+  --surface: #10101a;
+  --card: #14141f;
+  --border: #1e1e32;
+  --border2: #2a2a45;
+  --accent: #7c6af7;
+  --accent-glow: #7c6af733;
+  --accent2: #f7a26a;
+  --accent3: #6af7c8;
+  --red: #f76a6a;
+  --text: #d4d4f0;
+  --muted: #5a5a80;
+  --muted2: #3a3a55;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'DM Mono', monospace;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* HEADER */
+header {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 1.5rem;
+  border-bottom: 1px solid var(--border);
+  background: #0a0a0fdd;
+  backdrop-filter: blur(12px);
+  z-index: 100;
+  gap: 2rem;
+  flex-shrink: 0;
+}
+
+.logo {
+  font-family: 'Unbounded', sans-serif;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.05em;
+  color: #fff;
+}
+.logo em { color: var(--accent); font-style: normal; }
+
+.header-pills { display: flex; gap: 8px; }
+.pill {
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 0.6rem;
+  border: 1px solid var(--border2);
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.pill:hover { border-color: var(--accent); color: var(--accent); }
+.pill.active { background: var(--accent-glow); border-color: var(--accent); color: var(--accent); }
+
+.header-right { margin-left: auto; display: flex; gap: 1rem; align-items: center; font-size: 0.65rem; color: var(--muted); }
+.status-indicator { display: flex; align-items: center; gap: 6px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted2); }
+.dot.ok { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); }
+.dot.warn { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); animation: blink 1s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* LAYOUT */
+.workspace {
+  display: grid;
+  grid-template-columns: 260px 1fr 280px;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ===== LEFT PANEL ===== */
+.panel {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.panel.right { border-right: none; border-left: 1px solid var(--border); }
+
+.panel-head {
+  padding: 1rem 1.2rem 0.8rem;
+  border-bottom: 1px solid var(--border);
+  font-family: 'Unbounded', sans-serif;
+  font-size: 0.55rem;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  color: var(--muted);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.panel-scroll { overflow-y: auto; flex: 1; padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: 1rem; }
+.panel-scroll::-webkit-scrollbar { width: 3px; }
+.panel-scroll::-webkit-scrollbar-track { background: transparent; }
+.panel-scroll::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+/* Upload zones */
+.upload-zone {
+  border: 1px dashed var(--border2);
+  border-radius: 8px;
+  padding: 1.5rem 1rem;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  position: relative;
+}
+.upload-zone:hover, .upload-zone.drag { border-color: var(--accent); background: var(--accent-glow); }
+.upload-zone.loaded { border-style: solid; border-color: var(--accent3); background: #6af7c810; }
+
+.upload-icon {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1px solid var(--border2);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1rem;
+  transition: all 0.2s;
+}
+.upload-zone:hover .upload-icon { border-color: var(--accent); box-shadow: 0 0 15px var(--accent-glow); }
+.upload-zone.loaded .upload-icon { border-color: var(--accent3); background: #6af7c815; }
+
+.upload-label { font-size: 0.65rem; color: var(--text); font-weight: 500; }
+.upload-sub { font-size: 0.55rem; color: var(--muted); }
+.upload-filename { font-size: 0.6rem; color: var(--accent3); margin-top: 0.3rem; word-break: break-all; }
+
+input[type=file] { display: none; }
+
+/* Section labels */
+.section-label {
+  font-size: 0.55rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+
+/* Sliders & Controls */
+.control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+.control-label { font-size: 0.6rem; color: var(--muted); }
+.control-value { font-size: 0.6rem; color: var(--accent); min-width: 38px; text-align: right; }
+
+input[type=range] {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  background: var(--border2);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  cursor: pointer;
+}
+
+/* Toggle */
+.toggle-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; }
+.toggle-label { font-size: 0.6rem; color: var(--muted); }
+.toggle {
+  width: 34px; height: 18px;
+  border-radius: 9px;
+  background: var(--border2);
+  cursor: pointer;
+  position: relative;
+  transition: background 0.2s;
+  border: none;
+  flex-shrink: 0;
+}
+.toggle.on { background: var(--accent); }
+.toggle::after {
+  content: '';
+  position: absolute;
+  left: 3px; top: 3px;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.2s;
+}
+.toggle.on::after { left: 19px; }
+
+/* Bone list */
+.bone-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  margin-bottom: 4px;
+  font-size: 0.6rem;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.bone-item:hover { border-color: var(--accent); background: var(--accent-glow); }
+.bone-item.active { border-color: var(--accent); background: var(--accent-glow); color: var(--accent); }
+.bone-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border2); margin-right: 6px; flex-shrink: 0; }
+.bone-item.active .bone-dot { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+
+/* ===== CENTER: 3D Viewport ===== */
+.viewport {
+  position: relative;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+#threeCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Grid bg overlay */
+.viewport-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 40px 40px;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+/* Viewport overlays */
+.viewport-hud {
+  position: absolute;
+  top: 1rem; left: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+.hud-chip {
+  background: #0a0a0faa;
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border2);
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 0.6rem;
+  color: var(--muted);
+  width: fit-content;
+}
+.hud-chip span { color: var(--text); }
+
+.viewport-controls {
+  position: absolute;
+  bottom: 1rem; right: 1rem;
+  display: flex;
+  gap: 6px;
+  pointer-events: all;
+}
+
+.vp-btn {
+  width: 36px; height: 36px;
+  background: #0a0a0fcc;
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.vp-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Drop overlay */
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 1.5rem;
+  background: var(--bg);
+  z-index: 10;
+  transition: opacity 0.4s;
+}
+.drop-overlay.hidden { opacity: 0; pointer-events: none; }
+
+.big-upload {
+  width: 160px; height: 160px;
+  border: 2px dashed var(--border2);
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-size: 2rem;
+  color: var(--muted);
+  transition: all 0.3s;
+  cursor: pointer;
+  animation: float 3s ease-in-out infinite;
+}
+.big-upload:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 40px var(--accent-glow); }
+
+@keyframes float {
+  0%,100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+.drop-title {
+  font-family: 'Unbounded', sans-serif;
+  font-size: 1.2rem;
+  font-weight: 300;
+  color: var(--text);
+  letter-spacing: 0.05em;
+}
+.drop-sub { font-size: 0.7rem; color: var(--muted); }
+
+/* ===== TIMELINE ===== */
+.timeline-bar {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 120px;
+  background: #0a0a0fdd;
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--border);
+  padding: 0.8rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.timeline-bar.collapsed { height: 44px; }
+
+.tl-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.tl-btn {
+  width: 30px; height: 30px;
+  border: 1px solid var(--border2);
+  background: var(--card);
+  color: var(--muted);
+  border-radius: 5px;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.8rem;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+.tl-btn:hover { border-color: var(--accent); color: var(--accent); }
+.tl-btn.play-btn { width: 38px; height: 38px; border-color: var(--accent); color: var(--accent); font-size: 1rem; }
+.tl-btn.play-btn:hover { background: var(--accent); color: #000; box-shadow: 0 0 20px var(--accent-glow); }
+.tl-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+.time-info { font-size: 0.65rem; color: var(--text); min-width: 110px; font-family: 'DM Mono', monospace; }
+.time-info .cur { color: var(--accent); }
+
+.speed-sel {
+  background: var(--card);
+  border: 1px solid var(--border2);
+  color: var(--text);
+  font-family: 'DM Mono', monospace;
+  font-size: 0.6rem;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  outline: none;
+}
+
+.tl-scrub {
+  width: 100%;
+  height: 28px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.tl-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-glow), #7c6af722);
+  border-right: 2px solid var(--accent);
+  width: 0%;
+  transition: width 0.05s;
+}
+
+.tl-tick-container {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 4px 2px;
+  pointer-events: none;
+}
+
+.tl-playhead {
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  left: 0%;
+  pointer-events: none;
+  transition: left 0.05s;
+}
+
+.tl-loop-btn { margin-left: auto; }
+
+/* ===== RIGHT PANEL ===== */
+.bone-search {
+  background: var(--card);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: var(--text);
+  font-family: 'DM Mono', monospace;
+  font-size: 0.65rem;
+  width: 100%;
+  outline: none;
+  margin-bottom: 0.5rem;
+  transition: border-color 0.2s;
+}
+.bone-search::placeholder { color: var(--muted); }
+.bone-search:focus { border-color: var(--accent); }
+
+/* Info chips */
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.info-chip {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 0.55rem;
+}
+.info-chip .ic-label { color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 3px; }
+.info-chip .ic-val { color: var(--text); font-size: 0.7rem; }
+.info-chip .ic-val.accent { color: var(--accent); }
+.info-chip .ic-val.green { color: var(--accent3); }
+.info-chip .ic-val.orange { color: var(--accent2); }
+
+/* Divider */
+.divider { height: 1px; background: var(--border); margin: 0.2rem 0; }
+
+/* Action buttons */
+.action-btn {
+  width: 100%;
+  padding: 9px;
+  border-radius: 6px;
+  font-family: 'DM Mono', monospace;
+  font-size: 0.65rem;
+  cursor: pointer;
+  transition: all 0.15s;
+  border: 1px solid;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+.action-btn.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 500; }
+.action-btn.primary:hover { box-shadow: 0 0 20px var(--accent-glow); }
+.action-btn.ghost { background: transparent; color: var(--muted); border-color: var(--border2); }
+.action-btn.ghost:hover { border-color: var(--accent); color: var(--accent); }
+.action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Notification */
+.toast {
+  position: fixed;
+  bottom: 2rem;
+  left: 50%;
+  transform: translateX(-50%) translateY(80px);
+  background: var(--card);
+  border: 1px solid var(--border2);
+  padding: 10px 20px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  color: var(--text);
+  z-index: 9999;
+  transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.toast.show { transform: translateX(-50%) translateY(0); }
+.toast.accent { border-color: var(--accent); color: var(--accent); }
+.toast.ok { border-color: var(--accent3); color: var(--accent3); }
+.toast.err { border-color: var(--red); color: var(--red); }
+
+/* Loading screen */
+#loadingScreen {
+  position: fixed; inset: 0;
+  background: var(--bg);
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  transition: opacity 0.5s;
+}
+#loadingScreen.done { opacity: 0; pointer-events: none; }
+
+.loader-ring {
+  width: 60px; height: 60px;
+  border: 3px solid var(--border2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loader-text { font-family: 'Unbounded', sans-serif; font-size: 0.7rem; color: var(--muted); letter-spacing: 0.15em; }
+
+/* Scrollbar global */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div id="loadingScreen">
+  <div style="font-family:'Unbounded',sans-serif;font-size:1.4rem;font-weight:700;color:#fff">FBX <em style="color:var(--accent)">Animator</em></div>
+  <div class="loader-ring"></div>
+  <div class="loader-text" id="loadingMsg">LOADING THREE.JS...</div>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">FBX <em>Animator</em></div>
+  <div class="header-pills">
+    <div class="pill active" onclick="setView('animate')">ANIMATE</div>
+    <div class="pill" onclick="setView('pose')">POSE</div>
+    <div class="pill" onclick="setView('scene')">SCENE</div>
+  </div>
+  <div class="header-right">
+    <div class="status-indicator"><span class="dot" id="fbxDot"></span><span id="fbxStatus">No FBX</span></div>
+    <div class="status-indicator"><span class="dot" id="bvhDot"></span><span id="bvhStatus">No BVH</span></div>
+  </div>
+</header>
+
+<!-- WORKSPACE -->
+<div class="workspace">
+
+  <!-- LEFT PANEL -->
+  <div class="panel">
+    <div class="panel-head">// Assets & Scene</div>
+    <div class="panel-scroll">
+
+      <!-- FBX Upload -->
+      <div>
+        <div class="section-label">FBX Model</div>
+        <div class="upload-zone" id="fbxZone" onclick="document.getElementById('fbxFile').click()">
+          <div class="upload-icon">📦</div>
+          <div class="upload-label">Upload FBX Model</div>
+          <div class="upload-sub">.fbx file (with skeleton)</div>
+          <div class="upload-filename" id="fbxName"></div>
+        </div>
+        <input type="file" id="fbxFile" accept=".fbx">
+      </div>
+
+      <!-- BVH Upload -->
+      <div>
+        <div class="section-label">BVH Animation</div>
+        <div class="upload-zone" id="bvhZone" onclick="document.getElementById('bvhFile').click()">
+          <div class="upload-icon">🎞️</div>
+          <div class="upload-label">Upload BVH File</div>
+          <div class="upload-sub">.bvh file from motion capture</div>
+          <div class="upload-filename" id="bvhName"></div>
+        </div>
+        <input type="file" id="bvhFile" accept=".bvh">
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Scene Controls -->
+      <div>
+        <div class="section-label">Scene</div>
+        <div class="toggle-row">
+          <span class="toggle-label">Show Grid</span>
+          <button class="toggle on" id="toggleGrid"></button>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Show Skeleton</span>
+          <button class="toggle" id="toggleSkel"></button>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Show Floor Shadow</span>
+          <button class="toggle on" id="toggleShadow"></button>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Wireframe</span>
+          <button class="toggle" id="toggleWire"></button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Lighting -->
+      <div>
+        <div class="section-label">Lighting</div>
+        <div class="control-row">
+          <span class="control-label">Ambient</span>
+          <input type="range" min="0" max="3" step="0.05" value="0.8" id="ambientLight">
+          <span class="control-value">0.80</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Directional</span>
+          <input type="range" min="0" max="4" step="0.05" value="1.2" id="dirLight">
+          <span class="control-value">1.20</span>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Camera Presets -->
+      <div>
+        <div class="section-label">Camera Presets</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
+          <button class="action-btn ghost" style="margin:0;font-size:0.55rem" onclick="setCameraPreset('front')">FRONT</button>
+          <button class="action-btn ghost" style="margin:0;font-size:0.55rem" onclick="setCameraPreset('side')">SIDE</button>
+          <button class="action-btn ghost" style="margin:0;font-size:0.55rem" onclick="setCameraPreset('top')">TOP</button>
+          <button class="action-btn ghost" style="margin:0;font-size:0.55rem" onclick="setCameraPreset('free')">FREE</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- CENTER: 3D VIEWPORT -->
+  <div class="viewport" id="viewport">
+    <div class="viewport-grid" id="vpGrid"></div>
+    <canvas id="threeCanvas"></canvas>
+
+    <!-- Drop overlay (shown until FBX is loaded) -->
+    <div class="drop-overlay" id="dropOverlay">
+      <div class="big-upload" onclick="document.getElementById('fbxFile').click()">
+        📦
+        <div style="font-size:0.7rem;font-family:'DM Mono';color:var(--muted)">FBX</div>
+      </div>
+      <div class="drop-title">Load your FBX model</div>
+      <div class="drop-sub">Upload a .fbx file with skeleton, then add .bvh animation</div>
+    </div>
+
+    <!-- HUD -->
+    <div class="viewport-hud">
+      <div class="hud-chip">FRAME <span id="hudFrame">0</span> / <span id="hudTotal">0</span></div>
+      <div class="hud-chip" id="hudFPS">FPS <span>--</span></div>
+      <div class="hud-chip" style="display:none" id="hudBone">BONE: <span id="hudBoneName">--</span></div>
+    </div>
+
+    <!-- Viewport controls -->
+    <div class="viewport-controls">
+      <button class="vp-btn" title="Reset Camera" onclick="resetCamera()">⟳</button>
+      <button class="vp-btn" title="Screenshot" onclick="takeScreenshot()">📷</button>
+      <button class="vp-btn" title="Fullscreen" onclick="toggleFullscreen()">⛶</button>
+    </div>
+
+    <!-- TIMELINE -->
+    <div class="timeline-bar" id="timelineBar">
+      <div class="tl-header">
+        <button class="tl-btn" onclick="seekFrame(-10)" title="Back 10 frames">⏮</button>
+        <button class="tl-btn" onclick="seekFrame(-1)" title="Previous Frame">◀</button>
+        <button class="tl-btn play-btn" id="playBtn" onclick="togglePlay()" disabled>▶</button>
+        <button class="tl-btn" onclick="seekFrame(1)" title="Next Frame">▶</button>
+        <button class="tl-btn" onclick="seekFrame(10)" title="Forward 10 frames">⏭</button>
+
+        <div class="time-info">
+          <span class="cur" id="timeCur">0:00.000</span> / <span id="timeTot">0:00.000</span>
+        </div>
+
+        <select class="speed-sel" id="speedSel">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
+
+        <button class="tl-btn tl-loop-btn" id="loopBtn" onclick="toggleLoop()" title="Loop">🔁</button>
+      </div>
+
+      <div class="tl-scrub" id="tlScrub">
+        <div class="tl-fill" id="tlFill"></div>
+        <div class="tl-playhead" id="tlPlayhead"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="panel right">
+    <div class="panel-head">// Motion & Bones</div>
+    <div class="panel-scroll">
+
+      <!-- Info chips -->
+      <div class="info-grid">
+        <div class="info-chip">
+          <div class="ic-label">Frames</div>
+          <div class="ic-val accent" id="infoFrames">—</div>
+        </div>
+        <div class="info-chip">
+          <div class="ic-label">Duration</div>
+          <div class="ic-val" id="infoDur">—</div>
+        </div>
+        <div class="info-chip">
+          <div class="ic-label">Frame Rate</div>
+          <div class="ic-val green" id="infoFPS">—</div>
+        </div>
+        <div class="info-chip">
+          <div class="ic-label">Bones</div>
+          <div class="ic-val orange" id="infoBones">—</div>
+        </div>
+      </div>
+
+      <!-- Motion Scale -->
+      <div>
+        <div class="section-label">Motion Tuning</div>
+        <div class="control-row">
+          <span class="control-label">Position Scale</span>
+          <input type="range" min="0" max="2" step="0.001" value="0.015" id="motionScale">
+          <span class="control-value" id="motionScaleVal">0.015</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Rot. Damping</span>
+          <input type="range" min="0" max="1" step="0.01" value="1" id="rotDamp">
+          <span class="control-value" id="rotDampVal">1.00</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Height Offset</span>
+          <input type="range" min="-2" max="2" step="0.01" value="0" id="heightOffset">
+          <span class="control-value" id="heightOffsetVal">0.00</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Rotation Offset</span>
+          <input type="range" min="-180" max="180" step="1" value="0" id="rotationOffset">
+          <span class="control-value" id="rotationOffsetVal">0°</span>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Bone list -->
+      <div>
+        <div class="section-label">Bone Channels (BVH)</div>
+        <input class="bone-search" id="boneSearch" placeholder="Search bones...">
+        <div id="boneList" style="max-height:200px;overflow-y:auto">
+          <div style="font-size:0.6rem;color:var(--muted);text-align:center;padding:1rem">Load a BVH to see bones</div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Export -->
+      <div>
+        <div class="section-label">Export</div>
+        <button class="action-btn primary" onclick="takeScreenshot()">📷 Screenshot (PNG)</button>
+        <button class="action-btn ghost" onclick="exportCurrentPose()">📐 Export Current Pose</button>
+        <button class="action-btn ghost" onclick="exportFBXAnimation()" id="exportFBXBtn" disabled>⬇️ Export Animated FBX</button>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- Scripts -->
+<script async src="https://cdn.jsdelivr.net/npm/es-module-shims@1.10.0/dist/es-module-shims.min.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.176.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.176.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+// ===================================================
+//  FBX Animator Studio — BVH to FBX Animation
+// ===================================================
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+// ===================================================
+//  STATE
+// ===================================================
+let scene, camera, renderer, controls;
+let fbxModel = null;
+let bvhData = null;
+let isPlaying = false;
+let looping = true;
+let playbackSpeed = 1;
+let currentFrame = 0;
+let totalFrames = 0;
+let motionScale = 0.015;
+let rotDamp = 1.0;
+let heightOffset = 0;
+let rotationOffset = 0;
+let animId = null;
+let gridHelper = null;
+let ambientLight, dirLight;
+let lastFPSTime = performance.now();
+let fpsSamples = [];
+let skeletonHelper = null;
+let bvhBones = [];
+let boneMap = new Map(); // BVH bone name -> FBX bone object
+let frameData = [];
+let frameTime = 1/30;
+
+// Common bone name mapping (BVH -> FBX common names)
+const BONE_NAME_MAP = {
+  'Hips': ['Hips', 'hips', 'Pelvis', 'pelvis', 'Root', 'root'],
+  'Spine': ['Spine', 'spine'],
+  'Spine1': ['Spine1', 'Chest', 'chest'],
+  'Spine2': ['Spine2', 'UpperChest', 'upperChest'],
+  'Neck': ['Neck', 'neck'],
+  'Head': ['Head', 'head'],
+  'LeftShoulder': ['LeftShoulder', 'leftShoulder'],
+  'LeftArm': ['LeftArm', 'leftArm', 'LeftUpperArm', 'leftUpperArm'],
+  'LeftForeArm': ['LeftForeArm', 'leftForeArm', 'LeftLowerArm', 'leftLowerArm'],
+  'LeftHand': ['LeftHand', 'leftHand'],
+  'RightShoulder': ['RightShoulder', 'rightShoulder'],
+  'RightArm': ['RightArm', 'rightArm', 'RightUpperArm', 'rightUpperArm'],
+  'RightForeArm': ['RightForeArm', 'rightForeArm', 'RightLowerArm', 'rightLowerArm'],
+  'RightHand': ['RightHand', 'rightHand'],
+  'LeftUpLeg': ['LeftUpLeg', 'leftUpLeg', 'LeftThigh', 'leftThigh'],
+  'LeftLeg': ['LeftLeg', 'leftLeg', 'LeftLowerLeg', 'leftLowerLeg'],
+  'LeftFoot': ['LeftFoot', 'leftFoot'],
+  'LeftToeBase': ['LeftToeBase', 'leftToeBase', 'LeftToe', 'leftToe'],
+  'RightUpLeg': ['RightUpLeg', 'rightUpLeg', 'RightThigh', 'rightThigh'],
+  'RightLeg': ['RightLeg', 'rightLeg', 'RightLowerLeg', 'rightLowerLeg'],
+  'RightFoot': ['RightFoot', 'rightFoot'],
+  'RightToeBase': ['RightToeBase', 'rightToeBase', 'RightToe', 'rightToe']
+};
+
+// ===================================================
+//  INIT THREE.JS
+// ===================================================
+async function initThree() {
+  setLoadingMsg('INITIALISING RENDERER...');
+
+  const canvas = document.getElementById('threeCanvas');
+  const vp = document.getElementById('viewport');
+
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0a0f);
+  scene.fog = new THREE.Fog(0x0a0a0f, 15, 40);
+
+  camera = new THREE.PerspectiveCamera(45, vp.clientWidth / vp.clientHeight, 0.1, 100);
+  camera.position.set(0, 1.5, 4);
+  camera.lookAt(0, 1, 0);
+
+  // Controls
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 1, 0);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.05;
+  controls.screenSpacePanning = true;
+  controls.maxPolarAngle = Math.PI / 2;
+
+  // Lights
+  ambientLight = new THREE.AmbientLight(0x8888cc, 0.8);
+  scene.add(ambientLight);
+
+  dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+  dirLight.position.set(3, 6, 3);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.width = 2048;
+  dirLight.shadow.mapSize.height = 2048;
+  dirLight.shadow.camera.near = 0.1;
+  dirLight.shadow.camera.far = 30;
+  dirLight.shadow.camera.left = -5;
+  dirLight.shadow.camera.right = 5;
+  dirLight.shadow.camera.top = 5;
+  dirLight.shadow.camera.bottom = -5;
+  scene.add(dirLight);
+
+  const rimLight = new THREE.DirectionalLight(0x7c6af7, 0.4);
+  rimLight.position.set(-3, 2, -3);
+  scene.add(rimLight);
+
+  // Grid
+  gridHelper = new THREE.GridHelper(20, 20, 0x1e1e32, 0x14141f);
+  scene.add(gridHelper);
+
+  // Floor for shadow
+  const floorGeo = new THREE.PlaneGeometry(20, 20);
+  const floorMat = new THREE.ShadowMaterial({ opacity: 0.35 });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  setLoadingMsg('READY');
+  setTimeout(() => document.getElementById('loadingScreen').classList.add('done'), 600);
+
+  startRenderLoop();
+  handleResize();
+  window.addEventListener('resize', handleResize);
+  
+  // Setup event listeners
+  setupEventListeners();
+}
+
+function setLoadingMsg(msg) {
+  document.getElementById('loadingMsg').textContent = msg;
+}
+
+// ===================================================
+//  EVENT LISTENERS
+// ===================================================
+function setupEventListeners() {
+  // File inputs
+  document.getElementById('fbxFile').addEventListener('change', loadFBX);
+  document.getElementById('bvhFile').addEventListener('change', loadBVH);
+  
+  // Range inputs
+  document.getElementById('motionScale').addEventListener('input', (e) => {
+    motionScale = parseFloat(e.target.value);
+    document.getElementById('motionScaleVal').textContent = motionScale.toFixed(3);
+    if (fbxModel && frameData.length) applyFrame(Math.floor(currentFrame));
+  });
+  
+  document.getElementById('rotDamp').addEventListener('input', (e) => {
+    rotDamp = parseFloat(e.target.value);
+    document.getElementById('rotDampVal').textContent = rotDamp.toFixed(2);
+    if (fbxModel && frameData.length) applyFrame(Math.floor(currentFrame));
+  });
+  
+  document.getElementById('heightOffset').addEventListener('input', (e) => {
+    heightOffset = parseFloat(e.target.value);
+    document.getElementById('heightOffsetVal').textContent = heightOffset.toFixed(2);
+    if (fbxModel && frameData.length) applyFrame(Math.floor(currentFrame));
+  });
+
+  document.getElementById('rotationOffset').addEventListener('input', (e) => {
+    rotationOffset = parseFloat(e.target.value);
+    document.getElementById('rotationOffsetVal').textContent = rotationOffset + '°';
+    if (fbxModel && frameData.length) applyFrame(Math.floor(currentFrame));
+  });
+  
+  document.getElementById('speedSel').addEventListener('change', (e) => {
+    playbackSpeed = parseFloat(e.target.value);
+  });
+  
+  document.getElementById('tlScrub').addEventListener('click', scrubTimeline);
+  
+  // Light controls
+  document.getElementById('ambientLight').addEventListener('input', (e) => {
+    ambientLight.intensity = parseFloat(e.target.value);
+    e.target.nextElementSibling.textContent = parseFloat(e.target.value).toFixed(2);
+  });
+  
+  document.getElementById('dirLight').addEventListener('input', (e) => {
+    dirLight.intensity = parseFloat(e.target.value);
+    e.target.nextElementSibling.textContent = parseFloat(e.target.value).toFixed(2);
+  });
+  
+  // Scene toggles
+  document.getElementById('toggleGrid').addEventListener('click', (e) => {
+    e.classList.toggle('on');
+    gridHelper.visible = e.classList.contains('on');
+  });
+  
+  document.getElementById('toggleSkel').addEventListener('click', (e) => {
+    e.classList.toggle('on');
+    if (e.classList.contains('on') && fbxModel) {
+      if (skeletonHelper) scene.remove(skeletonHelper);
+      skeletonHelper = new THREE.SkeletonHelper(fbxModel);
+      scene.add(skeletonHelper);
+    } else if (skeletonHelper) {
+      scene.remove(skeletonHelper);
+      skeletonHelper = null;
+    }
+  });
+  
+  document.getElementById('toggleWire').addEventListener('click', (e) => {
+    e.classList.toggle('on');
+    if (fbxModel) {
+      fbxModel.traverse(obj => {
+        if (obj.isMesh && obj.material) {
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach(m => m.wireframe = e.classList.contains('on'));
+          } else {
+            obj.material.wireframe = e.classList.contains('on');
+          }
+        }
+      });
+    }
+  });
+  
+  document.getElementById('boneSearch').addEventListener('input', (e) => {
+    filterBones(e.target.value);
+  });
+}
+
+// ===================================================
+//  FBX LOADING
+// ===================================================
+async function loadFBX(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  toast('Loading FBX model...');
+
+  const url = URL.createObjectURL(file);
+
+  if (fbxModel) { 
+    scene.remove(fbxModel); 
+    fbxModel = null; 
+  }
+
+  try {
+    const loader = new FBXLoader();
+    
+    loader.load(url, object => {
+      fbxModel = object;
+      
+      // Setup shadows and materials
+      fbxModel.traverse(obj => {
+        if (obj.isMesh) { 
+          obj.castShadow = true; 
+          obj.receiveShadow = true;
+          
+          // Enhance materials
+          if (obj.material) {
+            if (Array.isArray(obj.material)) {
+              obj.material.forEach(m => {
+                m.roughness = 0.7;
+                m.metalness = 0.1;
+                if (m.map) m.map.anisotropy = 16;
+              });
+            } else {
+              obj.material.roughness = 0.7;
+              obj.material.metalness = 0.1;
+              if (obj.material.map) obj.material.map.anisotropy = 16;
+            }
+          }
+        }
+      });
+
+      // Center the model
+      const box = new THREE.Box3().setFromObject(fbxModel);
+      const center = box.getCenter(new THREE.Vector3());
+      fbxModel.position.sub(center);
+      
+      scene.add(fbxModel);
+      
+      document.getElementById('dropOverlay').classList.add('hidden');
+      document.getElementById('fbxZone').classList.add('loaded');
+      document.getElementById('fbxName').textContent = file.name;
+      document.getElementById('fbxDot').classList.add('ok');
+      document.getElementById('fbxStatus').textContent = file.name.split('.')[0];
+
+      toast('FBX loaded: ' + file.name, 'ok');
+      
+      // Build bone list from FBX
+      buildFBXBoneList();
+
+      if (bvhData) buildBoneMapping();
+    }, undefined, err => toast('FBX load error: ' + (err.message || err), 'err'));
+  } catch(e) { toast('Error: ' + e.message, 'err'); }
+}
+
+function buildFBXBoneList() {
+  if (!fbxModel) return;
+  
+  const bones = [];
+  fbxModel.traverse(obj => {
+    if (obj.isBone) {
+      bones.push(obj.name);
+    }
+  });
+  
+  console.log('FBX Bones:', bones);
+}
+
+// ===================================================
+//  BVH LOADING & PARSING
+// ===================================================
+function loadBVH(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      bvhData = parseBVH(e.target.result);
+      document.getElementById('bvhZone').classList.add('loaded');
+      document.getElementById('bvhName').textContent = file.name;
+      document.getElementById('bvhDot').classList.add('ok');
+      document.getElementById('bvhStatus').textContent = file.name.split('.')[0];
+
+      totalFrames = bvhData.frames.length;
+      frameTime = bvhData.frameTime;
+      frameData = bvhData.frames;
+      bvhBones = bvhData.bones;
+      currentFrame = 0;
+
+      updateInfoPanel();
+      updateBoneList();
+      
+      if (fbxModel) {
+        buildBoneMapping();
+      } else {
+        toast('Load an FBX model first to see animation', 'warn');
+      }
+
+      document.getElementById('playBtn').disabled = false;
+      document.getElementById('exportFBXBtn').disabled = false;
+      toast(`BVH loaded: ${totalFrames} frames @ ${(1/frameTime).toFixed(1)} FPS`, 'ok');
+    } catch(err) { 
+      toast('BVH parse error: ' + err.message, 'err'); 
+      console.error(err);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function parseBVH(text) {
+  const lines = text.split('\n').map(l => l.trim()).filter(l => l);
+  let i = 0;
+  const bones = [];
+  let channelOrder = [];
+
+  function parseHierarchy() {
+    const stack = [];
+    
+    while (i < lines.length) {
+      const line = lines[i++];
+      
+      if (line.startsWith('ROOT') || line.startsWith('JOINT')) {
+        const name = line.split(/\s+/)[1];
+        const bone = { name, channels: [], children: [] };
+        
+        if (stack.length > 0) {
+          const parent = stack[stack.length-1];
+          parent.children.push(bone);
+        } else {
+          bones.push(bone);
+        }
+        
+        stack.push(bone);
+      } 
+      else if (line.startsWith('CHANNELS')) {
+        const parts = line.split(/\s+/);
+        const count = parseInt(parts[1]);
+        const chans = parts.slice(2, 2+count);
+        
+        if (stack.length > 0) {
+          const currentBone = stack[stack.length-1];
+          currentBone.channels = chans;
+          
+          chans.forEach(chan => {
+            channelOrder.push({ bone: currentBone.name, channel: chan });
+          });
+        }
+      }
+      else if (line === '}') {
+        stack.pop();
+      }
+      else if (line === 'MOTION') {
+        break;
+      }
+    }
+    return { bones, channelOrder };
+  }
+
+  const { bones: parsedBones } = parseHierarchy();
+
+  let frameCount = 0;
+  let frameTime = 1/30;
+  
+  while (i < lines.length) {
+    const line = lines[i++];
+    if (line.startsWith('Frames:')) {
+      frameCount = parseInt(line.split(':')[1]);
+    } else if (line.startsWith('Frame Time:')) {
+      frameTime = parseFloat(line.split(':')[1]);
+    } else if (line.match(/^[\d\s\.\-]+$/)) {
+      break;
+    }
+  }
+
+  const frames = [];
+  
+  while (i < lines.length && frames.length < frameCount) {
+    const line = lines[i++];
+    if (line.trim() === '') continue;
+    
+    const values = line.trim().split(/\s+/).map(Number);
+    
+    if (values.length === channelOrder.length) {
+      const frame = {};
+      channelOrder.forEach((info, idx) => {
+        if (!frame[info.bone]) frame[info.bone] = {};
+        frame[info.bone][info.channel] = values[idx];
+      });
+      frames.push(frame);
+    }
+  }
+
+  return { 
+    bones: parsedBones, 
+    channels: channelOrder, 
+    frames, 
+    frameTime 
+  };
+}
+
+// ===================================================
+//  BONE MAPPING (BVH to FBX)
+// ===================================================
+function buildBoneMapping() {
+  boneMap.clear();
+  
+  if (!fbxModel || !bvhData) {
+    return;
+  }
+
+  // Collect all FBX bones
+  const fbxBones = new Map();
+  fbxModel.traverse(obj => {
+    if (obj.isBone) {
+      fbxBones.set(obj.name.toLowerCase(), obj);
+    }
+  });
+
+  let mappedCount = 0;
+
+  bvhData.bones.forEach(bvhBone => {
+    const possibleNames = BONE_NAME_MAP[bvhBone.name] || [bvhBone.name];
+    
+    // Try to find matching FBX bone
+    for (const possibleName of possibleNames) {
+      const fbxBone = fbxBones.get(possibleName.toLowerCase());
+      if (fbxBone) {
+        boneMap.set(bvhBone.name, fbxBone);
+        mappedCount++;
+        break;
+      }
+    }
+  });
+
+  toast(`Mapped ${mappedCount} bones to FBX`, 'ok');
+  updateBoneList();
+  
+  // Apply first frame if available
+  if (frameData.length > 0) {
+    applyFrame(0);
+  }
+}
+
+// ===================================================
+//  FRAME APPLICATION
+// ===================================================
+const DEG2RAD = Math.PI / 180;
+const _euler = new THREE.Euler();
+const _quat = new THREE.Quaternion();
+const _vec3 = new THREE.Vector3();
+
+function applyFrame(frameIndex) {
+  if (!fbxModel || !frameData[frameIndex]) return;
+  
+  const frame = frameData[frameIndex];
+  
+  // Apply root position (Hips)
+  const rootNode = boneMap.get('Hips');
+  if (rootNode && frame.Hips) {
+    const h = frame.Hips;
+    
+    // Apply rotation offset to root
+    const rotOffset = rotationOffset * DEG2RAD;
+    
+    rootNode.position.x = (h.Xposition || 0) * motionScale;
+    rootNode.position.y = (h.Yposition || 0) * motionScale + heightOffset;
+    rootNode.position.z = (h.Zposition || 0) * motionScale;
+    
+    // Store original rotation for root
+    if (h.Xrotation !== undefined) {
+      const rx = h.Xrotation * DEG2RAD * rotDamp;
+      const ry = (h.Yrotation * DEG2RAD * rotDamp) + rotOffset;
+      const rz = h.Zrotation * DEG2RAD * rotDamp;
+      
+      _euler.set(rx, ry, rz, 'ZXY');
+      rootNode.quaternion.setFromEuler(_euler);
+    }
+  }
+  
+  // Apply rotations to all other mapped bones
+  boneMap.forEach((node, bvhBoneName) => {
+    if (bvhBoneName === 'Hips') return; // Already handled
+    
+    const boneData = frame[bvhBoneName];
+    if (!boneData) return;
+    
+    const rx = (boneData.Xrotation || 0) * DEG2RAD * rotDamp;
+    const ry = (boneData.Yrotation || 0) * DEG2RAD * rotDamp;
+    const rz = (boneData.Zrotation || 0) * DEG2RAD * rotDamp;
+    
+    _euler.set(rx, ry, rz, 'ZXY');
+    node.quaternion.setFromEuler(_euler);
+  });
+}
+
+// ===================================================
+//  RENDER LOOP
+// ===================================================
+function startRenderLoop() {
+  function loop() {
+    animId = requestAnimationFrame(loop);
+    const delta = 1/60;
+
+    if (fbxModel) {
+      if (isPlaying && frameData.length > 0) {
+        currentFrame += playbackSpeed;
+        if (currentFrame >= totalFrames) {
+          if (looping) {
+            currentFrame = 0;
+          } else {
+            currentFrame = totalFrames - 1;
+            isPlaying = false;
+            document.getElementById('playBtn').textContent = '▶';
+          }
+        }
+        applyFrame(Math.floor(currentFrame));
+      }
+      
+      updateTimeline();
+    }
+
+    controls.update();
+
+    const now = performance.now();
+    const fpsDelta = (now - lastFPSTime) / 1000;
+    if (fpsDelta > 0.1) {
+      fpsSamples.push(1 / fpsDelta);
+      if (fpsSamples.length > 10) fpsSamples.shift();
+      const avgFPS = Math.round(fpsSamples.reduce((a,b)=>a+b,0)/fpsSamples.length);
+      document.getElementById('hudFPS').innerHTML = `FPS <span>${avgFPS || '--'}</span>`;
+      lastFPSTime = now;
+    }
+
+    renderer.render(scene, camera);
+  }
+  loop();
+}
+
+function handleResize() {
+  const vp = document.getElementById('viewport');
+  const w = vp.clientWidth, h = vp.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+// ===================================================
+//  TIMELINE & UI
+// ===================================================
+function updateTimeline() {
+  if (!totalFrames) return;
+  const pct = (currentFrame / Math.max(totalFrames - 1, 1)) * 100;
+  document.getElementById('tlFill').style.width = pct + '%';
+  document.getElementById('tlPlayhead').style.left = pct + '%';
+  document.getElementById('hudFrame').textContent = Math.floor(currentFrame);
+  document.getElementById('hudTotal').textContent = totalFrames;
+
+  const sec = currentFrame * frameTime;
+  document.getElementById('timeCur').textContent = formatTime(sec);
+  document.getElementById('timeTot').textContent = formatTime(totalFrames * frameTime);
+}
+
+function formatTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  const ms = Math.floor((s % 1) * 1000);
+  return `${m}:${sec.toString().padStart(2,'0')}.${ms.toString().padStart(3,'0')}`;
+}
+
+function togglePlay() {
+  isPlaying = !isPlaying;
+  document.getElementById('playBtn').textContent = isPlaying ? '⏸' : '▶';
+}
+
+function toggleLoop() {
+  looping = !looping;
+  document.getElementById('loopBtn').style.color = looping ? 'var(--accent3)' : 'var(--muted)';
+}
+
+function seekFrame(delta) {
+  if (!totalFrames) return;
+  currentFrame = Math.max(0, Math.min(totalFrames - 1, currentFrame + delta));
+  applyFrame(Math.floor(currentFrame));
+  updateTimeline();
+}
+
+function scrubTimeline(e) {
+  if (!totalFrames) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  currentFrame = ratio * (totalFrames - 1);
+  applyFrame(Math.floor(currentFrame));
+  updateTimeline();
+}
+
+function updateBoneList() {
+  const list = document.getElementById('boneList');
+  if (!bvhBones || !bvhBones.length) { 
+    list.innerHTML = '<div style="font-size:0.6rem;color:var(--muted);text-align:center;padding:0.5rem">No bones</div>'; 
+    return; 
+  }
+
+  list.innerHTML = bvhBones.map(b => {
+    const isMapped = boneMap.has(b.name);
+    return `<div class="bone-item ${isMapped ? 'active' : ''}" onclick="selectBone('${b.name}')">
+      <div style="display:flex;align-items:center">
+        <div class="bone-dot"></div>
+        ${b.name}
+      </div>
+      <div style="font-size:0.5rem;color:${isMapped ? 'var(--accent3)' : 'var(--muted)'}">
+        ${isMapped ? '✓' : '✗'}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function filterBones(query) {
+  if (!bvhBones.length) return;
+  const filtered = bvhBones.filter(b => b.name.toLowerCase().includes(query.toLowerCase()));
+  const list = document.getElementById('boneList');
+  
+  list.innerHTML = filtered.map(b => {
+    const isMapped = boneMap.has(b.name);
+    return `<div class="bone-item ${isMapped ? 'active' : ''}" onclick="selectBone('${b.name}')">
+      <div style="display:flex;align-items:center">
+        <div class="bone-dot"></div>
+        ${b.name}
+      </div>
+      <div style="font-size:0.5rem;color:${isMapped ? 'var(--accent3)' : 'var(--muted)'}">
+        ${isMapped ? '✓' : '✗'}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function selectBone(name) {
+  document.getElementById('hudBone').style.display = 'block';
+  document.getElementById('hudBoneName').textContent = name;
+}
+
+function updateInfoPanel() {
+  if (!bvhData) return;
+  document.getElementById('infoFrames').textContent = totalFrames;
+  document.getElementById('infoDur').textContent = (totalFrames * frameTime).toFixed(2) + 's';
+  document.getElementById('infoFPS').textContent = (1 / frameTime).toFixed(1);
+  document.getElementById('infoBones').textContent = bvhData.bones.length;
+}
+
+function setCameraPreset(p) {
+  if (p === 'front') {
+    camera.position.set(0, 1, 4);
+    controls.target.set(0, 1, 0);
+  } else if (p === 'side') {
+    camera.position.set(4, 1, 0);
+    controls.target.set(0, 1, 0);
+  } else if (p === 'top') {
+    camera.position.set(0, 4, 0);
+    controls.target.set(0, 1, 0);
+  } else if (p === 'free') {
+    camera.position.set(3, 2, 4);
+    controls.target.set(0, 1, 0);
+  }
+  controls.update();
+}
+
+function resetCamera() {
+  camera.position.set(0, 1.5, 4);
+  controls.target.set(0, 1, 0);
+  controls.update();
+}
+
+function takeScreenshot() {
+  renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/png');
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'fbx_animator_' + Date.now() + '.png';
+  a.click();
+  toast('Screenshot saved!', 'ok');
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+  else document.exitFullscreen();
+}
+
+function exportCurrentPose() {
+  if (!frameData[Math.floor(currentFrame)]) { 
+    toast('No pose data', 'err'); 
+    return; 
+  }
+  const pose = { 
+    frame: Math.floor(currentFrame), 
+    time: currentFrame * frameTime, 
+    data: frameData[Math.floor(currentFrame)] 
+  };
+  const blob = new Blob([JSON.stringify(pose, null, 2)], {type:'application/json'});
+  const a = document.createElement('a'); 
+  a.href = URL.createObjectURL(blob); 
+  a.download = `pose_f${Math.floor(currentFrame)}.json`; 
+  a.click();
+  toast('Pose exported', 'ok');
+}
+
+function exportFBXAnimation() {
+  toast('FBX export requires server-side processing. Coming soon!', 'warn');
+  // Note: Full FBX export would require a server or complex binary writing
+}
+
+function toast(msg, type = '') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (type ? ' ' + type : '');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+// Make functions globally available
+window.setCameraPreset = setCameraPreset;
+window.resetCamera = resetCamera;
+window.takeScreenshot = takeScreenshot;
+window.toggleFullscreen = toggleFullscreen;
+window.exportCurrentPose = exportCurrentPose;
+window.exportFBXAnimation = exportFBXAnimation;
+window.seekFrame = seekFrame;
+window.togglePlay = togglePlay;
+window.toggleLoop = toggleLoop;
+window.selectBone = selectBone;
+window.setView = (v) => {
+  document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+  event.target.classList.add('active');
+};
+
+// Start the app
+window.addEventListener('DOMContentLoaded', initThree);
+</script>
+</body>
+</html>

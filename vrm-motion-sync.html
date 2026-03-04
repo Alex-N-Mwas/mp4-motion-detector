@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VRM Motion Sync - Working</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1a1a2e;
+        }
+
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 12px 24px;
+            border-radius: 30px;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+            font-weight: 500;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            background: rgba(0, 0, 0, 0.9);
+            padding: 20px 40px;
+            border-radius: 10px;
+            z-index: 200;
+            display: none;
+            font-size: 18px;
+            box-shadow: 0 4px 30px rgba(0,0,0,0.5);
+            border: 2px solid #4a6cf7;
+        }
+
+        #controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 15px;
+            z-index: 100;
+            background: rgba(20, 20, 30, 0.9);
+            padding: 15px 25px;
+            border-radius: 50px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        button {
+            padding: 12px 28px;
+            border: none;
+            border-radius: 30px;
+            background: #4a6cf7;
+            color: white;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            letter-spacing: 0.5px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        button:hover:not(:disabled) {
+            background: #6380fa;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(74, 108, 247, 0.4);
+        }
+
+        button:disabled {
+            background: #444;
+            cursor: not-allowed;
+            opacity: 0.5;
+        }
+
+        button#stopMotion {
+            background: #f74a4a;
+        }
+
+        button#stopMotion:hover:not(:disabled) {
+            background: #fa6363;
+        }
+
+        #status {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 8px 20px;
+            border-radius: 20px;
+            font-size: 14px;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        #error-message {
+            position: absolute;
+            top: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #ff6b6b;
+            background: rgba(0, 0, 0, 0.9);
+            padding: 10px 20px;
+            border-radius: 30px;
+            font-size: 14px;
+            z-index: 150;
+            display: none;
+            border: 1px solid #ff6b6b;
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 180px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255,255,255,0.6);
+            font-size: 12px;
+            background: rgba(0,0,0,0.3);
+            padding: 5px 15px;
+            border-radius: 20px;
+        }
+
+        #bone-info {
+            position: absolute;
+            top: 80px;
+            left: 20px;
+            color: #aaa;
+            font-size: 12px;
+            background: rgba(0,0,0,0.5);
+            padding: 8px 15px;
+            border-radius: 20px;
+            max-width: 300px;
+            pointer-events: none;
+            z-index: 90;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">🎮 VRM Motion Sync</div>
+    <div id="bone-info">🦴 Waiting for VRM...</div>
+    <div id="error-message"></div>
+    <div id="loading">Loading VRM model...</div>
+    <div id="status">Status: Ready - Load a VRM file</div>
+    <div class="instructions">📥 Drag & drop VRM file or click Load</div>
+    
+    <div id="controls">
+        <button id="loadModel">📂 Load VRM</button>
+        <button id="startMotion" disabled>▶️ Start Motion</button>
+        <button id="stopMotion" disabled>⏹️ Stop Motion</button>
+        <input type="file" id="vrmFile" accept=".vrm" style="display: none;">
+    </div>
+
+    <!-- Use specific versions that work together -->
+    <script src="https://unpkg.com/three@0.126.0/build/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.126.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://unpkg.com/three@0.126.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://unpkg.com/@pixiv/three-vrm@0.6.11/lib/three-vrm.js"></script>
+
+    <script>
+        // Wait for everything to load
+        window.addEventListener('load', function() {
+            console.log('Three.js version:', THREE.REVISION);
+            console.log('VRM library loaded:', typeof THREE_VRM !== 'undefined');
+            
+            // Initialize app
+            try {
+                new VRMApp();
+            } catch (error) {
+                console.error('Failed to start:', error);
+                showError('Failed to start: ' + error.message);
+            }
+        });
+
+        // Motion sync class
+        class MotionSync {
+            constructor(vrm) {
+                this.vrm = vrm;
+                this.clock = new THREE.Clock();
+                this.isMoving = false;
+                this.time = 0;
+                this.bones = {};
+                this.originalRotations = {};
+                
+                this.findBones();
+            }
+
+            findBones() {
+                if (!this.vrm || !this.vrm.humanoid) return;
+                
+                const boneNames = [
+                    'hips', 'spine', 'chest', 'upperChest', 'neck', 'head',
+                    'leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm',
+                    'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg',
+                    'leftHand', 'rightHand', 'leftFoot', 'rightFoot'
+                ];
+                
+                boneNames.forEach(name => {
+                    try {
+                        const bone = this.vrm.humanoid.getNormalizedBoneNode(name);
+                        if (bone) {
+                            this.bones[name] = bone;
+                            this.originalRotations[name] = bone.rotation.clone();
+                            console.log('Found bone:', name);
+                        }
+                    } catch (e) {
+                        // Bone not found, ignore
+                    }
+                });
+
+                // Update bone info display
+                const boneInfo = document.getElementById('bone-info');
+                if (boneInfo) {
+                    const foundBones = Object.keys(this.bones);
+                    boneInfo.innerHTML = `🦴 Found ${foundBones.length} bones<br>${foundBones.slice(0, 5).join(', ')}${foundBones.length > 5 ? '...' : ''}`;
+                }
+            }
+
+            update() {
+                if (!this.isMoving) return;
+
+                const delta = this.clock.getDelta();
+                this.time += delta;
+
+                // Walking cycle parameters
+                const speed = 5;
+                const armSwing = Math.sin(this.time * speed) * 0.5;
+                const legSwing = Math.sin(this.time * speed) * 0.3;
+                const oppositeSwing = Math.sin(this.time * speed + Math.PI) * 0.5;
+
+                // Hips movement
+                if (this.bones.hips) {
+                    this.bones.hips.position.y = Math.sin(this.time * speed * 2) * 0.02;
+                    this.bones.hips.rotation.x = Math.sin(this.time * speed) * 0.03;
+                }
+
+                // Spine twist
+                if (this.bones.spine) {
+                    this.bones.spine.rotation.y = Math.sin(this.time * 3) * 0.1;
+                }
+
+                // Arm swings
+                if (this.bones.leftUpperArm) {
+                    this.bones.leftUpperArm.rotation.x = armSwing;
+                }
+                if (this.bones.rightUpperArm) {
+                    this.bones.rightUpperArm.rotation.x = oppositeSwing;
+                }
+
+                // Lower arm follow
+                if (this.bones.leftLowerArm) {
+                    this.bones.leftLowerArm.rotation.x = armSwing * 0.3;
+                }
+                if (this.bones.rightLowerArm) {
+                    this.bones.rightLowerArm.rotation.x = oppositeSwing * 0.3;
+                }
+
+                // Leg swings
+                if (this.bones.leftUpperLeg) {
+                    this.bones.leftUpperLeg.rotation.x = legSwing;
+                }
+                if (this.bones.rightUpperLeg) {
+                    this.bones.rightUpperLeg.rotation.x = -legSwing;
+                }
+
+                // Head movement
+                if (this.bones.head) {
+                    this.bones.head.rotation.y = Math.sin(this.time * 2) * 0.1;
+                    this.bones.head.rotation.x = Math.sin(this.time * 3) * 0.05;
+                }
+
+                // Chest movement
+                if (this.bones.chest) {
+                    this.bones.chest.rotation.y = Math.sin(this.time * 4) * 0.05;
+                }
+            }
+
+            start() {
+                this.isMoving = true;
+                this.clock.start();
+                this.time = 0;
+                console.log('Motion started');
+            }
+
+            stop() {
+                this.isMoving = false;
+                console.log('Motion stopped');
+                
+                // Reset bones to original rotations
+                Object.keys(this.bones).forEach(name => {
+                    if (this.originalRotations[name] && this.bones[name]) {
+                        this.bones[name].rotation.copy(this.originalRotations[name]);
+                    }
+                });
+                
+                // Reset hips position
+                if (this.bones.hips) {
+                    this.bones.hips.position.set(0, 0, 0);
+                }
+            }
+        }
+
+        // Main application
+        class VRMApp {
+            constructor() {
+                console.log('Initializing VRM Application...');
+                
+                // Scene
+                this.scene = new THREE.Scene();
+                this.scene.background = new THREE.Color(0x1a1a2e);
+
+                // Camera
+                this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+                this.camera.position.set(2, 1.5, 3);
+                this.camera.lookAt(0, 1, 0);
+
+                // Renderer
+                this.renderer = new THREE.WebGLRenderer({ antialias: true });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.setPixelRatio(window.devicePixelRatio);
+                this.renderer.shadowMap.enabled = true;
+                this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                document.body.appendChild(this.renderer.domElement);
+
+                // Controls
+                this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+                this.controls.target.set(0, 1, 0);
+                this.controls.enableDamping = true;
+                this.controls.dampingFactor = 0.05;
+
+                // Setup lights
+                this.setupLights();
+
+                // Setup environment
+                this.setupEnvironment();
+
+                // State
+                this.vrm = null;
+                this.motionSync = null;
+                this.clock = new THREE.Clock();
+
+                // Setup UI
+                this.setupUI();
+
+                // Start animation
+                this.animate();
+
+                this.showStatus('Ready - Load a VRM file');
+            }
+
+            setupLights() {
+                // Ambient light
+                const ambient = new THREE.AmbientLight(0x404060);
+                this.scene.add(ambient);
+
+                // Main directional light
+                const mainLight = new THREE.DirectionalLight(0xffffff, 1);
+                mainLight.position.set(2, 3, 2);
+                mainLight.castShadow = true;
+                mainLight.shadow.mapSize.width = 1024;
+                mainLight.shadow.mapSize.height = 1024;
+                this.scene.add(mainLight);
+
+                // Fill light
+                const fillLight = new THREE.DirectionalLight(0xffaa88, 0.5);
+                fillLight.position.set(-2, 1, 2);
+                this.scene.add(fillLight);
+
+                // Back light
+                const backLight = new THREE.DirectionalLight(0x88aaff, 0.3);
+                backLight.position.set(0, 1, -3);
+                this.scene.add(backLight);
+            }
+
+            setupEnvironment() {
+                // Grid helper
+                const gridHelper = new THREE.GridHelper(10, 20, 0x888888, 0x444444);
+                gridHelper.position.y = 0;
+                this.scene.add(gridHelper);
+
+                // Ground plane
+                const groundGeo = new THREE.CircleGeometry(5, 32);
+                const groundMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x223344, 
+                    transparent: true, 
+                    opacity: 0.3,
+                    side: THREE.DoubleSide 
+                });
+                const ground = new THREE.Mesh(groundGeo, groundMat);
+                ground.rotation.x = -Math.PI / 2;
+                ground.position.y = 0;
+                ground.receiveShadow = true;
+                this.scene.add(ground);
+            }
+
+            setupUI() {
+                const loadBtn = document.getElementById('loadModel');
+                const fileInput = document.getElementById('vrmFile');
+                const startBtn = document.getElementById('startMotion');
+                const stopBtn = document.getElementById('stopMotion');
+
+                loadBtn.addEventListener('click', () => fileInput.click());
+
+                fileInput.addEventListener('change', (e) => {
+                    const file = e.target.files[0];
+                    if (file) this.loadVRM(file);
+                });
+
+                startBtn.addEventListener('click', () => {
+                    if (this.motionSync) {
+                        this.motionSync.start();
+                        this.showStatus('Motion Active');
+                    }
+                });
+
+                stopBtn.addEventListener('click', () => {
+                    if (this.motionSync) {
+                        this.motionSync.stop();
+                        this.showStatus('Motion Stopped');
+                    }
+                });
+
+                // Drag and drop
+                document.body.addEventListener('dragover', (e) => e.preventDefault());
+                document.body.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    const file = e.dataTransfer.files[0];
+                    if (file && file.name.endsWith('.vrm')) {
+                        this.loadVRM(file);
+                    } else {
+                        this.showError('Please drop a .vrm file');
+                    }
+                });
+
+                window.addEventListener('resize', () => {
+                    this.camera.aspect = window.innerWidth / window.innerHeight;
+                    this.camera.updateProjectionMatrix();
+                    this.renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+            }
+
+            loadVRM(file) {
+                console.log('Loading VRM:', file.name);
+                
+                const loadingEl = document.getElementById('loading');
+                const startBtn = document.getElementById('startMotion');
+                const stopBtn = document.getElementById('stopMotion');
+                const boneInfo = document.getElementById('bone-info');
+                
+                loadingEl.style.display = 'block';
+                loadingEl.textContent = `Loading ${file.name}...`;
+                this.showStatus('Loading...');
+                boneInfo.innerHTML = '🦴 Loading VRM...';
+
+                // Remove old VRM
+                if (this.vrm) {
+                    this.scene.remove(this.vrm.scene);
+                }
+
+                const url = URL.createObjectURL(file);
+                const loader = new THREE.GLTFLoader();
+                
+                // Register VRM loader plugin
+                loader.register(parser => new THREE_VRM.VRMLoaderPlugin(parser));
+
+                loader.load(
+                    url,
+                    (gltf) => {
+                        console.log('GLTF loaded', gltf);
+                        
+                        const vrm = gltf.userData.vrm;
+                        if (!vrm) {
+                            throw new Error('No VRM data found');
+                        }
+
+                        this.vrm = vrm;
+                        
+                        // Setup VRM
+                        if (THREE_VRM.VRMUtils) {
+                            THREE_VRM.VRMUtils.rotateVRM0(vrm);
+                        }
+                        vrm.scene.position.set(0, 0, 0);
+                        
+                        this.scene.add(vrm.scene);
+                        
+                        // Create motion sync
+                        this.motionSync = new MotionSync(vrm);
+                        
+                        // Enable buttons
+                        startBtn.disabled = false;
+                        stopBtn.disabled = false;
+                        
+                        loadingEl.style.display = 'none';
+                        
+                        const boneCount = Object.keys(this.motionSync.bones).length;
+                        if (boneCount > 0) {
+                            this.showStatus(`Model Loaded - Found ${boneCount} bones`);
+                        } else {
+                            this.showStatus('Model Loaded - No bones detected');
+                        }
+                        
+                        console.log('VRM loaded successfully');
+                        URL.revokeObjectURL(url);
+                    },
+                    (progress) => {
+                        const percent = Math.round((progress.loaded / progress.total) * 100);
+                        loadingEl.textContent = `Loading: ${percent}%`;
+                    },
+                    (error) => {
+                        console.error('Load error:', error);
+                        loadingEl.style.display = 'none';
+                        this.showError('Failed to load VRM: ' + (error.message || 'Unknown error'));
+                        URL.revokeObjectURL(url);
+                        boneInfo.innerHTML = '🦴 Failed to load VRM';
+                    }
+                );
+            }
+
+            animate() {
+                requestAnimationFrame(() => this.animate());
+
+                const delta = this.clock.getDelta();
+
+                if (this.vrm) {
+                    this.vrm.update(delta);
+                }
+
+                if (this.motionSync) {
+                    this.motionSync.update();
+                }
+
+                this.controls.update();
+                this.renderer.render(this.scene, this.camera);
+            }
+
+            showStatus(message) {
+                const statusEl = document.getElementById('status');
+                if (statusEl) {
+                    statusEl.textContent = 'Status: ' + message;
+                }
+            }
+
+            showError(message) {
+                console.error(message);
+                const errorEl = document.getElementById('error-message');
+                if (errorEl) {
+                    errorEl.textContent = '❌ ' + message;
+                    errorEl.style.display = 'block';
+                    setTimeout(() => {
+                        errorEl.style.display = 'none';
+                    }, 5000);
+                }
+            }
+        }
+
+        function showError(message) {
+            const errorEl = document.getElementById('error-message');
+            if (errorEl) {
+                errorEl.textContent = '❌ ' + message;
+                errorEl.style.display = 'block';
+            }
+        }
+    </script>
+</body>
+</html>

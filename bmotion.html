@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>VRM Motion Capture Demo</title>
+<style>
+body { font-family: Arial; background:#111; color:white; }
+video, canvas { position:absolute; top:100px; left:20px; }
+#three { position:absolute; top:100px; left:500px; }
+</style>
+</head>
+<body>
+
+<h2>VRM Motion Capture Demo</h2>
+
+<input type="file" id="videoUpload" accept="video/*">
+<input type="file" id="vrmUpload" accept=".vrm">
+
+<br><br>
+
+<label><input type="checkbox" value="11">Left Shoulder</label>
+<label><input type="checkbox" value="12">Right Shoulder</label>
+<label><input type="checkbox" value="13">Left Elbow</label>
+<label><input type="checkbox" value="14">Right Elbow</label>
+
+<button id="exportBtn">Export Motion</button>
+
+<br><br>
+
+<video id="video" width="400" controls></video>
+<canvas id="canvas"></canvas>
+
+<div id="three"></div>
+
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+
+<!-- Three.js -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.150/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.150/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@pixiv/three-vrm/lib/three-vrm.js"></script>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const videoUpload = document.getElementById("videoUpload");
+const vrmUpload = document.getElementById("vrmUpload");
+const exportBtn = document.getElementById("exportBtn");
+
+let selectedJoints = [];
+let motionData = [];
+let frameNumber = 0;
+let currentVrm = null;
+
+// joint selection
+document.querySelectorAll("input[type=checkbox]").forEach(cb=>{
+  cb.addEventListener("change",()=>{
+    selectedJoints = Array.from(
+      document.querySelectorAll("input[type=checkbox]:checked")
+    ).map(c=>parseInt(c.value));
+  });
+});
+
+// video upload
+videoUpload.addEventListener("change",(e)=>{
+  video.src = URL.createObjectURL(e.target.files[0]);
+});
+
+// ==========================
+// MEDIAPIPE POSE
+// ==========================
+
+const pose = new Pose({
+  locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+});
+
+pose.setOptions({
+  modelComplexity:1,
+  smoothLandmarks:true,
+  minDetectionConfidence:0.5,
+  minTrackingConfidence:0.5
+});
+
+pose.onResults(results=>{
+  if(!results.poseLandmarks) return;
+
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  const landmarks = results.poseLandmarks;
+
+  selectedJoints.forEach(index=>{
+    const lm = landmarks[index];
+
+    ctx.beginPath();
+    ctx.arc(lm.x*canvas.width,lm.y*canvas.height,8,0,2*Math.PI);
+    ctx.fillStyle="red";
+    ctx.fill();
+
+    if(!motionData[frameNumber])
+      motionData[frameNumber]={frame:frameNumber,joints:{}};
+
+    motionData[frameNumber].joints[index]={
+      x:lm.x,y:lm.y,z:lm.z
+    };
+
+    // SIMPLE VRM ARM ROTATION DEMO
+    if(currentVrm){
+      if(index===11){
+        const bone = currentVrm.humanoid.getBoneNode("leftUpperArm");
+        bone.rotation.z = lm.y * 3;
+      }
+      if(index===12){
+        const bone = currentVrm.humanoid.getBoneNode("rightUpperArm");
+        bone.rotation.z = -lm.y * 3;
+      }
+    }
+
+  });
+
+  frameNumber++;
+});
+
+async function detectFrame(){
+  if(video.paused||video.ended) return;
+  await pose.send({image:video});
+  requestAnimationFrame(detectFrame);
+}
+video.addEventListener("play",detectFrame);
+
+// ==========================
+// THREE.JS + VRM
+// ==========================
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30,400/500,0.1,1000);
+camera.position.set(0,1.4,3);
+
+const renderer = new THREE.WebGLRenderer({alpha:true});
+renderer.setSize(400,500);
+document.getElementById("three").appendChild(renderer.domElement);
+
+const light = new THREE.DirectionalLight(0xffffff,1);
+light.position.set(1,1,1);
+scene.add(light);
+
+const loader = new THREE.GLTFLoader();
+
+vrmUpload.addEventListener("change",(e)=>{
+  const file = e.target.files[0];
+  const url = URL.createObjectURL(file);
+
+  loader.load(url,(gltf)=>{
+    THREE.VRM.from(gltf).then(vrm=>{
+      if(currentVrm) scene.remove(currentVrm.scene);
+      currentVrm=vrm;
+      scene.add(vrm.scene);
+    });
+  });
+});
+
+function animate(){
+  requestAnimationFrame(animate);
+  renderer.render(scene,camera);
+}
+animate();
+
+// ==========================
+// EXPORT JSON
+// ==========================
+
+exportBtn.addEventListener("click",()=>{
+  const blob = new Blob([JSON.stringify(motionData)],{type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href=url;
+  a.download="motion.json";
+  a.click();
+});
+</script>
+
+</body>
+</html>

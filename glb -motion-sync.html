@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GLB Motion Sync</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1a1a2e;
+        }
+
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 12px 24px;
+            border-radius: 30px;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+            font-weight: 500;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            background: rgba(0, 0, 0, 0.9);
+            padding: 20px 40px;
+            border-radius: 10px;
+            z-index: 200;
+            display: none;
+            font-size: 18px;
+            box-shadow: 0 4px 30px rgba(0,0,0,0.5);
+            border: 2px solid #4a6cf7;
+        }
+
+        #controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 15px;
+            z-index: 100;
+            background: rgba(20, 20, 30, 0.9);
+            padding: 15px 25px;
+            border-radius: 50px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        button {
+            padding: 12px 28px;
+            border: none;
+            border-radius: 30px;
+            background: #4a6cf7;
+            color: white;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            letter-spacing: 0.5px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        button:hover:not(:disabled) {
+            background: #6380fa;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(74, 108, 247, 0.4);
+        }
+
+        button:disabled {
+            background: #444;
+            cursor: not-allowed;
+            opacity: 0.5;
+        }
+
+        button#stopMotion {
+            background: #f74a4a;
+        }
+
+        button#stopMotion:hover:not(:disabled) {
+            background: #fa6363;
+        }
+
+        #status {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 8px 20px;
+            border-radius: 20px;
+            font-size: 14px;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        #error-message {
+            position: absolute;
+            top: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #ff6b6b;
+            background: rgba(0, 0, 0, 0.9);
+            padding: 10px 20px;
+            border-radius: 30px;
+            font-size: 14px;
+            z-index: 150;
+            display: none;
+            border: 1px solid #ff6b6b;
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 180px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255,255,255,0.6);
+            font-size: 12px;
+            background: rgba(0,0,0,0.3);
+            padding: 5px 15px;
+            border-radius: 20px;
+        }
+
+        #bone-info {
+            position: absolute;
+            top: 80px;
+            left: 20px;
+            color: #aaa;
+            font-size: 12px;
+            background: rgba(0,0,0,0.5);
+            padding: 8px 15px;
+            border-radius: 20px;
+            max-width: 300px;
+            pointer-events: none;
+            z-index: 90;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">🎮 GLB Motion Sync</div>
+    <div id="bone-info">🦴 No bones detected yet</div>
+    <div id="error-message"></div>
+    <div id="loading">Loading GLB model...</div>
+    <div id="status">Status: Ready - Load a GLB file</div>
+    <div class="instructions">📥 Drag & drop GLB file or click Load</div>
+    
+    <div id="controls">
+        <button id="loadModel">📂 Load GLB</button>
+        <button id="startMotion" disabled>▶️ Start Motion</button>
+        <button id="stopMotion" disabled>⏹️ Stop Motion</button>
+        <input type="file" id="glbFile" accept=".glb,.gltf" style="display: none;">
+    </div>
+
+    <!-- Import Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.128.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+        console.log('Three.js version:', THREE.REVISION);
+
+        // Motion sync class for GLB models
+        class MotionSync {
+            constructor(model) {
+                this.model = model;
+                this.mixer = null;
+                this.clock = new THREE.Clock();
+                this.isMoving = false;
+                this.bones = new Map();
+                this.originalPositions = new Map();
+                this.originalRotations = new Map();
+                
+                // Find all bones in the model
+                this.findBones(model);
+                
+                // Create animation mixer
+                if (model) {
+                    this.mixer = new THREE.AnimationMixer(model);
+                }
+            }
+
+            findBones(obj) {
+                if (!obj) return;
+                
+                // If it's a bone or has bone naming convention
+                if (obj.isBone) {
+                    const name = obj.name.toLowerCase();
+                    this.bones.set(obj.name, obj);
+                    
+                    // Store original transforms
+                    this.originalPositions.set(obj.name, obj.position.clone());
+                    this.originalRotations.set(obj.name, obj.rotation.clone());
+                    
+                    console.log('Found bone:', obj.name);
+                }
+                
+                // Check children recursively
+                if (obj.children) {
+                    obj.children.forEach(child => this.findBones(child));
+                }
+            }
+
+            findBoneByPattern(patterns) {
+                for (let [name, bone] of this.bones) {
+                    const lowerName = name.toLowerCase();
+                    for (let pattern of patterns) {
+                        if (lowerName.includes(pattern)) {
+                            return bone;
+                        }
+                    }
+                }
+                return null;
+            }
+
+            update() {
+                if (!this.isMoving) return;
+
+                const delta = this.clock.getDelta();
+                const time = performance.now() / 1000; // seconds
+
+                // Update mixer if exists
+                if (this.mixer) {
+                    this.mixer.update(delta);
+                }
+
+                // Apply procedural motion to bones
+                this.applyProceduralMotion(time);
+            }
+
+            applyProceduralMotion(time) {
+                // Find bones by common naming patterns
+                const hips = this.findBoneByPattern(['hips', 'hip', 'pelvis', 'root']);
+                const spine = this.findBoneByPattern(['spine', 'back']);
+                const head = this.findBoneByPattern(['head', 'neck']);
+                const leftArm = this.findBoneByPattern(['leftarm', 'arm_l', 'arm.left', 'upperarm_l']);
+                const rightArm = this.findBoneByPattern(['rightarm', 'arm_r', 'arm.right', 'upperarm_r']);
+                const leftLeg = this.findBoneByPattern(['leftleg', 'leg_l', 'leg.left', 'thigh_l']);
+                const rightLeg = this.findBoneByPattern(['rightleg', 'leg_r', 'leg.right', 'thigh_r']);
+
+                // Walking cycle
+                const walkSpeed = 5;
+                
+                // Hips movement (bobbing)
+                if (hips) {
+                    hips.position.y = this.originalPositions.get(hips.name)?.y || 0;
+                    hips.position.y += Math.sin(time * walkSpeed * 2) * 0.02;
+                    hips.rotation.x = Math.sin(time * walkSpeed) * 0.05;
+                }
+
+                // Arm swings
+                if (leftArm) {
+                    leftArm.rotation.x = Math.sin(time * walkSpeed) * 0.3;
+                    leftArm.rotation.z = Math.sin(time * walkSpeed) * 0.1;
+                }
+                
+                if (rightArm) {
+                    rightArm.rotation.x = Math.sin(time * walkSpeed + Math.PI) * 0.3;
+                    rightArm.rotation.z = Math.sin(time * walkSpeed + Math.PI) * 0.1;
+                }
+
+                // Leg swings
+                if (leftLeg) {
+                    leftLeg.rotation.x = Math.sin(time * walkSpeed) * 0.2;
+                }
+                
+                if (rightLeg) {
+                    rightLeg.rotation.x = Math.sin(time * walkSpeed + Math.PI) * 0.2;
+                }
+
+                // Head movement
+                if (head) {
+                    head.rotation.y = Math.sin(time * 2) * 0.1;
+                }
+
+                // Spine twist
+                if (spine) {
+                    spine.rotation.y = Math.sin(time * 3) * 0.1;
+                }
+
+                // Update bone info display
+                this.updateBoneInfo();
+            }
+
+            updateBoneInfo() {
+                const boneInfo = document.getElementById('bone-info');
+                if (boneInfo) {
+                    const boneCount = this.bones.size;
+                    const boneList = Array.from(this.bones.keys()).slice(0, 5).join(', ');
+                    boneInfo.innerHTML = `🦴 Found ${boneCount} bones<br>${boneList}${boneCount > 5 ? '...' : ''}`;
+                }
+            }
+
+            start() {
+                this.isMoving = true;
+                this.clock.start();
+                console.log('Motion started');
+            }
+
+            stop() {
+                this.isMoving = false;
+                console.log('Motion stopped');
+                
+                // Reset bones to original positions
+                this.bones.forEach((bone, name) => {
+                    const originalPos = this.originalPositions.get(name);
+                    const originalRot = this.originalRotations.get(name);
+                    
+                    if (originalPos) bone.position.copy(originalPos);
+                    if (originalRot) bone.rotation.copy(originalRot);
+                });
+            }
+        }
+
+        // Main application
+        class GLBApp {
+            constructor() {
+                try {
+                    console.log('Starting GLB Application...');
+                    
+                    // Scene
+                    this.scene = new THREE.Scene();
+                    this.scene.background = new THREE.Color(0x1a1a2e);
+
+                    // Camera
+                    this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+                    this.camera.position.set(3, 2, 4);
+                    this.camera.lookAt(0, 1, 0);
+
+                    // Renderer
+                    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+                    this.renderer.setSize(window.innerWidth, window.innerHeight);
+                    this.renderer.setPixelRatio(window.devicePixelRatio);
+                    this.renderer.shadowMap.enabled = true;
+                    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                    document.body.appendChild(this.renderer.domElement);
+
+                    // Controls
+                    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+                    this.controls.target.set(0, 1, 0);
+                    this.controls.enableDamping = true;
+                    this.controls.dampingFactor = 0.05;
+                    this.controls.maxPolarAngle = Math.PI / 2;
+
+                    // Lighting
+                    this.setupLights();
+
+                    // Environment
+                    this.setupEnvironment();
+
+                    // State
+                    this.model = null;
+                    this.motionSync = null;
+                    this.clock = new THREE.Clock();
+
+                    // Setup UI
+                    this.setupUI();
+
+                    // Start loop
+                    this.animate();
+
+                    this.showStatus('Ready - Load a GLB file');
+                    
+                } catch (error) {
+                    console.error('Init error:', error);
+                    this.showError('Failed to initialize: ' + error.message);
+                }
+            }
+
+            setupLights() {
+                // Ambient light
+                const ambient = new THREE.AmbientLight(0x404060);
+                this.scene.add(ambient);
+
+                // Main directional light
+                const mainLight = new THREE.DirectionalLight(0xffffff, 1.2);
+                mainLight.position.set(3, 5, 2);
+                mainLight.castShadow = true;
+                mainLight.shadow.mapSize.width = 1024;
+                mainLight.shadow.mapSize.height = 1024;
+                mainLight.shadow.camera.near = 0.5;
+                mainLight.shadow.camera.far = 10;
+                mainLight.shadow.camera.left = -5;
+                mainLight.shadow.camera.right = 5;
+                mainLight.shadow.camera.top = 5;
+                mainLight.shadow.camera.bottom = -5;
+                this.scene.add(mainLight);
+
+                // Fill light
+                const fillLight = new THREE.DirectionalLight(0xffaa88, 0.5);
+                fillLight.position.set(-2, 1, 2);
+                this.scene.add(fillLight);
+
+                // Back light
+                const backLight = new THREE.DirectionalLight(0x88aaff, 0.3);
+                backLight.position.set(0, 1, -3);
+                this.scene.add(backLight);
+
+                // Add a subtle point light for ambiance
+                const pointLight = new THREE.PointLight(0x4466ff, 0.2, 10);
+                pointLight.position.set(1, 2, 1);
+                this.scene.add(pointLight);
+            }
+
+            setupEnvironment() {
+                // Grid helper
+                const gridHelper = new THREE.GridHelper(10, 20, 0x888888, 0x444444);
+                gridHelper.position.y = 0;
+                this.scene.add(gridHelper);
+
+                // Ground plane with subtle reflection
+                const groundGeo = new THREE.CircleGeometry(8, 32);
+                const groundMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x223344,
+                    transparent: true,
+                    opacity: 0.4,
+                    side: THREE.DoubleSide,
+                    metalness: 0.1,
+                    roughness: 0.8
+                });
+                const ground = new THREE.Mesh(groundGeo, groundMat);
+                ground.rotation.x = -Math.PI / 2;
+                ground.position.y = 0;
+                ground.receiveShadow = true;
+                this.scene.add(ground);
+
+                // Add some floating particles for atmosphere
+                const particleCount = 200;
+                const particleGeo = new THREE.BufferGeometry();
+                const particlePositions = new Float32Array(particleCount * 3);
+                
+                for (let i = 0; i < particleCount * 3; i += 3) {
+                    particlePositions[i] = (Math.random() - 0.5) * 8;
+                    particlePositions[i+1] = Math.random() * 4;
+                    particlePositions[i+2] = (Math.random() - 0.5) * 8;
+                }
+                
+                particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+                const particleMat = new THREE.PointsMaterial({ 
+                    color: 0x88aaff, 
+                    size: 0.03,
+                    transparent: true,
+                    opacity: 0.5
+                });
+                const particles = new THREE.Points(particleGeo, particleMat);
+                this.scene.add(particles);
+            }
+
+            setupUI() {
+                const loadBtn = document.getElementById('loadModel');
+                const fileInput = document.getElementById('glbFile');
+                const startBtn = document.getElementById('startMotion');
+                const stopBtn = document.getElementById('stopMotion');
+
+                loadBtn.addEventListener('click', () => fileInput.click());
+
+                fileInput.addEventListener('change', (e) => {
+                    const file = e.target.files[0];
+                    if (file) this.loadGLB(file);
+                });
+
+                startBtn.addEventListener('click', () => {
+                    if (this.motionSync) {
+                        this.motionSync.start();
+                        this.showStatus('Motion Active');
+                    }
+                });
+
+                stopBtn.addEventListener('click', () => {
+                    if (this.motionSync) {
+                        this.motionSync.stop();
+                        this.showStatus('Motion Stopped');
+                    }
+                });
+
+                // Drag and drop
+                document.body.addEventListener('dragover', (e) => e.preventDefault());
+                document.body.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    const file = e.dataTransfer.files[0];
+                    if (file && (file.name.endsWith('.glb') || file.name.endsWith('.gltf'))) {
+                        this.loadGLB(file);
+                    } else {
+                        this.showError('Please drop a .glb or .gltf file');
+                    }
+                });
+
+                window.addEventListener('resize', () => {
+                    this.camera.aspect = window.innerWidth / window.innerHeight;
+                    this.camera.updateProjectionMatrix();
+                    this.renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+            }
+
+            loadGLB(file) {
+                console.log('Loading GLB:', file.name);
+                
+                const loadingEl = document.getElementById('loading');
+                const startBtn = document.getElementById('startMotion');
+                const stopBtn = document.getElementById('stopMotion');
+                
+                loadingEl.style.display = 'block';
+                loadingEl.textContent = `Loading ${file.name}...`;
+                this.showStatus('Loading...');
+
+                // Remove old model
+                if (this.model) {
+                    this.scene.remove(this.model);
+                }
+
+                const url = URL.createObjectURL(file);
+                const loader = new GLTFLoader();
+
+                loader.load(
+                    url,
+                    (gltf) => {
+                        console.log('GLB loaded', gltf);
+                        
+                        this.model = gltf.scene;
+                        
+                        // Enable shadows
+                        this.model.traverse((node) => {
+                            if (node.isMesh) {
+                                node.castShadow = true;
+                                node.receiveShadow = true;
+                            }
+                        });
+                        
+                        // Center and scale model
+                        const box = new THREE.Box3().setFromObject(this.model);
+                        const center = box.getCenter(new THREE.Vector3());
+                        const size = box.getSize(new THREE.Vector3());
+                        
+                        // Scale to reasonable size if needed
+                        const maxDim = Math.max(size.x, size.y, size.z);
+                        if (maxDim > 2) {
+                            this.model.scale.setScalar(2 / maxDim);
+                        }
+                        
+                        // Center the model
+                        this.model.position.set(-center.x, -center.y, -center.z);
+                        
+                        this.scene.add(this.model);
+                        
+                        // Create motion sync
+                        this.motionSync = new MotionSync(this.model);
+                        
+                        // Enable buttons if bones were found
+                        if (this.motionSync.bones.size > 0) {
+                            startBtn.disabled = false;
+                            stopBtn.disabled = false;
+                            this.showStatus(`Model Loaded - Found ${this.motionSync.bones.size} bones`);
+                        } else {
+                            this.showStatus('Model Loaded - No bones detected');
+                        }
+                        
+                        loadingEl.style.display = 'none';
+                        console.log('GLB loaded successfully');
+                        
+                        URL.revokeObjectURL(url);
+                    },
+                    (progress) => {
+                        const percent = Math.round((progress.loaded / progress.total) * 100);
+                        loadingEl.textContent = `Loading: ${percent}%`;
+                    },
+                    (error) => {
+                        console.error('Load error:', error);
+                        loadingEl.style.display = 'none';
+                        this.showError('Failed to load GLB: ' + (error.message || 'Unknown error'));
+                        URL.revokeObjectURL(url);
+                    }
+                );
+            }
+
+            animate() {
+                requestAnimationFrame(() => this.animate());
+
+                const delta = this.clock.getDelta();
+
+                if (this.motionSync) {
+                    this.motionSync.update();
+                }
+
+                this.controls.update();
+                this.renderer.render(this.scene, this.camera);
+            }
+
+            showStatus(message) {
+                const statusEl = document.getElementById('status');
+                if (statusEl) {
+                    statusEl.textContent = 'Status: ' + message;
+                }
+            }
+
+            showError(message) {
+                console.error(message);
+                const errorEl = document.getElementById('error-message');
+                if (errorEl) {
+                    errorEl.textContent = '❌ ' + message;
+                    errorEl.style.display = 'block';
+                    setTimeout(() => {
+                        errorEl.style.display = 'none';
+                    }, 5000);
+                }
+            }
+        }
+
+        // Start the app
+        window.addEventListener('load', () => {
+            try {
+                new GLBApp();
+            } catch (error) {
+                console.error('Fatal error:', error);
+                const errorEl = document.getElementById('error-message');
+                if (errorEl) {
+                    errorEl.textContent = '❌ Failed to start: ' + error.message;
+                    errorEl.style.display = 'block';
+                }
+            }
+        });
+    </script>
+</body>
+</html>

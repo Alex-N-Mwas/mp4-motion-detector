@@ -1,0 +1,1366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VRM Motion Capture Studio</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Unbounded:wght@300;400;700;900&display=swap" rel="stylesheet">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Unbounded:wght@300;400;700;900&display=swap');
+
+:root {
+  --bg: #0a0a0f;
+  --surface: #10101a;
+  --card: #14141f;
+  --border: #1e1e32;
+  --border2: #2a2a45;
+  --accent: #7c6af7;
+  --accent-glow: #7c6af733;
+  --accent2: #f7a26a;
+  --accent3: #6af7c8;
+  --red: #f76a6a;
+  --text: #d4d4f0;
+  --muted: #5a5a80;
+  --muted2: #3a3a55;
+  --cyan: #00ffff;
+  --magenta: #ff00ff;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'DM Mono', monospace;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* HEADER */
+header {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 1.5rem;
+  border-bottom: 1px solid var(--border);
+  background: #0a0a0fdd;
+  backdrop-filter: blur(12px);
+  z-index: 100;
+  gap: 2rem;
+  flex-shrink: 0;
+}
+
+.logo {
+  font-family: 'Unbounded', sans-serif;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.05em;
+  color: #fff;
+}
+.logo em { color: var(--accent); font-style: normal; }
+
+.header-pills { display: flex; gap: 8px; }
+.pill {
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 0.6rem;
+  border: 1px solid var(--border2);
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.pill:hover { border-color: var(--accent); color: var(--accent); }
+.pill.active { background: var(--accent-glow); border-color: var(--accent); color: var(--accent); }
+
+.header-right { margin-left: auto; display: flex; gap: 1rem; align-items: center; font-size: 0.65rem; color: var(--muted); }
+.status-indicator { display: flex; align-items: center; gap: 6px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted2); }
+.dot.ok { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); }
+.dot.warn { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); animation: blink 1s infinite; }
+.dot.recording { background: var(--red); animation: blink 0.8s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* LAYOUT */
+.workspace {
+  display: grid;
+  grid-template-columns: 280px 1fr 300px;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ===== PANELS ===== */
+.panel {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.panel.right { border-right: none; border-left: 1px solid var(--border); }
+
+.panel-head {
+  padding: 1rem 1.2rem 0.8rem;
+  border-bottom: 1px solid var(--border);
+  font-family: 'Unbounded', sans-serif;
+  font-size: 0.55rem;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  color: var(--muted);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.panel-scroll { overflow-y: auto; flex: 1; padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: 1rem; }
+.panel-scroll::-webkit-scrollbar { width: 3px; }
+.panel-scroll::-webkit-scrollbar-track { background: transparent; }
+.panel-scroll::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+/* Upload zones */
+.upload-zone {
+  border: 1px dashed var(--border2);
+  border-radius: 8px;
+  padding: 1.5rem 1rem;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  position: relative;
+}
+.upload-zone:hover { border-color: var(--accent); background: var(--accent-glow); }
+.upload-zone.loaded { border-style: solid; border-color: var(--accent3); background: #6af7c810; }
+
+.upload-icon {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1px solid var(--border2);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1rem;
+  transition: all 0.2s;
+}
+.upload-zone:hover .upload-icon { border-color: var(--accent); box-shadow: 0 0 15px var(--accent-glow); }
+.upload-zone.loaded .upload-icon { border-color: var(--accent3); background: #6af7c815; }
+
+.upload-label { font-size: 0.65rem; color: var(--text); font-weight: 500; }
+.upload-sub { font-size: 0.55rem; color: var(--muted); }
+.upload-filename { font-size: 0.6rem; color: var(--accent3); margin-top: 0.3rem; word-break: break-all; }
+
+input[type=file] { display: none; }
+
+.section-label {
+  font-size: 0.55rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+
+/* Controls */
+.control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+.control-label { font-size: 0.6rem; color: var(--muted); }
+.control-value { font-size: 0.6rem; color: var(--accent); min-width: 38px; text-align: right; }
+
+input[type=range] {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  background: var(--border2);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  cursor: pointer;
+}
+
+.toggle-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; }
+.toggle-label { font-size: 0.6rem; color: var(--muted); }
+.toggle {
+  width: 34px; height: 18px;
+  border-radius: 9px;
+  background: var(--border2);
+  cursor: pointer;
+  position: relative;
+  transition: background 0.2s;
+  border: none;
+  flex-shrink: 0;
+}
+.toggle.on { background: var(--accent); }
+.toggle::after {
+  content: '';
+  position: absolute;
+  left: 3px; top: 3px;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.2s;
+}
+.toggle.on::after { left: 19px; }
+
+/* ===== CENTER SPLIT VIEW ===== */
+.center-panel {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 0;
+  position: relative;
+}
+
+/* Video Preview Panel */
+.video-panel {
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#videoCanvas {
+  max-width: 100%;
+  max-height: 100%;
+  border: 2px solid var(--cyan);
+  border-radius: 8px;
+  display: none;
+}
+
+#videoElement {
+  max-width: 100%;
+  max-height: 100%;
+  display: none;
+}
+
+.video-placeholder {
+  text-align: center;
+  color: var(--muted);
+}
+
+.video-placeholder .upload-icon-big {
+  width: 80px;
+  height: 80px;
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  background: var(--card);
+  border: 2px dashed var(--border2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+.video-placeholder .upload-icon-big:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 30px var(--accent-glow);
+  transform: scale(1.05);
+}
+
+/* 3D Viewport Panel */
+.viewport {
+  position: relative;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+#threeCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.viewport-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 40px 40px;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.viewport-hud {
+  position: absolute;
+  top: 1rem; left: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.hud-chip {
+  background: #0a0a0faa;
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border2);
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 0.6rem;
+  color: var(--muted);
+  width: fit-content;
+}
+.hud-chip span { color: var(--text); }
+
+.viewport-controls {
+  position: absolute;
+  bottom: 1rem; right: 1rem;
+  display: flex;
+  gap: 6px;
+  pointer-events: all;
+  z-index: 10;
+}
+
+.vp-btn {
+  width: 36px; height: 36px;
+  background: #0a0a0fcc;
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.vp-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Video controls overlay */
+.video-controls {
+  position: absolute;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 0.5rem;
+  z-index: 10;
+}
+
+.video-btn {
+  padding: 0.6rem 1.2rem;
+  background: #0a0a0fcc;
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: 'DM Mono', monospace;
+  font-size: 0.65rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.video-btn:hover { border-color: var(--accent); color: var(--accent); }
+.video-btn.recording { background: #ff005533; border-color: var(--red); color: var(--red); animation: pulse 1s infinite; }
+
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 10px #ff005533; }
+  50% { box-shadow: 0 0 20px #ff005566; }
+}
+
+/* Info chips */
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.info-chip {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 0.55rem;
+}
+.info-chip .ic-label { color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 3px; }
+.info-chip .ic-val { color: var(--text); font-size: 0.7rem; }
+.info-chip .ic-val.accent { color: var(--accent); }
+.info-chip .ic-val.green { color: var(--accent3); }
+.info-chip .ic-val.orange { color: var(--accent2); }
+
+.divider { height: 1px; background: var(--border); margin: 0.5rem 0; }
+
+/* Action buttons */
+.action-btn {
+  width: 100%;
+  padding: 9px;
+  border-radius: 6px;
+  font-family: 'DM Mono', monospace;
+  font-size: 0.65rem;
+  cursor: pointer;
+  transition: all 0.15s;
+  border: 1px solid;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+.action-btn.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 500; }
+.action-btn.primary:hover { box-shadow: 0 0 20px var(--accent-glow); }
+.action-btn.ghost { background: transparent; color: var(--muted); border-color: var(--border2); }
+.action-btn.ghost:hover { border-color: var(--accent); color: var(--accent); }
+.action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 2rem;
+  left: 50%;
+  transform: translateX(-50%) translateY(80px);
+  background: var(--card);
+  border: 1px solid var(--border2);
+  padding: 10px 20px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  color: var(--text);
+  z-index: 9999;
+  transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.toast.show { transform: translateX(-50%) translateY(0); }
+.toast.ok { border-color: var(--accent3); color: var(--accent3); }
+.toast.err { border-color: var(--red); color: var(--red); }
+
+/* Loading */
+#loadingScreen {
+  position: fixed; inset: 0;
+  background: var(--bg);
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  transition: opacity 0.5s;
+}
+#loadingScreen.done { opacity: 0; pointer-events: none; }
+
+.loader-ring {
+  width: 60px; height: 60px;
+  border: 3px solid var(--border2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loader-text { font-family: 'Unbounded', sans-serif; font-size: 0.7rem; color: var(--muted); letter-spacing: 0.15em; }
+
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div id="loadingScreen">
+  <div style="font-family:'Unbounded',sans-serif;font-size:1.4rem;font-weight:700;color:#fff">VRM <em style="color:var(--accent)">Motion Capture</em></div>
+  <div class="loader-ring"></div>
+  <div class="loader-text" id="loadingMsg">LOADING SYSTEMS...</div>
+</div>
+
+<header>
+  <div class="logo">VRM <em>Motion Capture</em></div>
+  <div class="header-pills">
+    <div class="pill active">FULL STUDIO</div>
+  </div>
+  <div class="header-right">
+    <div class="status-indicator"><span class="dot" id="videoDot"></span><span id="videoStatus">No Video</span></div>
+    <div class="status-indicator"><span class="dot" id="vrmDot"></span><span id="vrmStatus">No VRM</span></div>
+    <div class="status-indicator"><span class="dot" id="motionDot"></span><span id="motionStatus">No Motion</span></div>
+  </div>
+</header>
+
+<div class="workspace">
+
+  <!-- LEFT PANEL: Video & Capture -->
+  <div class="panel">
+    <div class="panel-head">// Motion Capture</div>
+    <div class="panel-scroll">
+
+      <div>
+        <div class="section-label">Video Source</div>
+        <div class="upload-zone" id="videoZone" onclick="document.getElementById('videoFile').click()">
+          <div class="upload-icon">📹</div>
+          <div class="upload-label">Upload Video</div>
+          <div class="upload-sub">.mp4, .mov, .avi</div>
+          <div class="upload-filename" id="videoName"></div>
+        </div>
+        <input type="file" id="videoFile" accept="video/*">
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="section-label">Capture Stats</div>
+        <div class="info-grid">
+          <div class="info-chip">
+            <div class="ic-label">Frames</div>
+            <div class="ic-val accent" id="captureFrames">0</div>
+          </div>
+          <div class="info-chip">
+            <div class="ic-label">FPS</div>
+            <div class="ic-val green" id="captureFPS">0</div>
+          </div>
+          <div class="info-chip">
+            <div class="ic-label">Duration</div>
+            <div class="ic-val" id="captureDuration">0.0s</div>
+          </div>
+          <div class="info-chip">
+            <div class="ic-label">Status</div>
+            <div class="ic-val orange" id="captureStatus">IDLE</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="section-label">Motion Quality</div>
+        <div class="control-row">
+          <span class="control-label">Position Scale</span>
+          <input type="range" min="0" max="2" step="0.01" value="0.01" oninput="motionScale=parseFloat(this.value);this.nextElementSibling.textContent=this.value">
+          <span class="control-value">0.01</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Smoothing</span>
+          <input type="range" min="0" max="1" step="0.01" value="0.5" oninput="motionSmoothing=parseFloat(this.value);this.nextElementSibling.textContent=parseFloat(this.value).toFixed(2)">
+          <span class="control-value">0.50</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Height Offset</span>
+          <input type="range" min="-2" max="2" step="0.01" value="0" oninput="heightOffset=parseFloat(this.value);this.nextElementSibling.textContent=parseFloat(this.value).toFixed(2)">
+          <span class="control-value">0.00</span>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="section-label">Actions</div>
+        <button class="action-btn primary" id="applyMotionBtn" onclick="applyMotionToVRM()" disabled>
+          ⚡ Apply Motion to VRM
+        </button>
+        <button class="action-btn ghost" onclick="downloadBVH()" id="downloadBVHBtn" disabled>
+          ⬇ Download BVH
+        </button>
+        <button class="action-btn ghost" onclick="downloadJSON()" id="downloadJSONBtn" disabled>
+          ⬇ Download JSON
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- CENTER: Split View -->
+  <div class="center-panel">
+    <!-- Video Preview -->
+    <div class="video-panel">
+      <div class="video-placeholder" id="videoPlaceholder">
+        <div class="upload-icon-big" onclick="document.getElementById('videoFile').click()">
+          📹
+        </div>
+        <div style="font-family:'Unbounded',sans-serif;font-size:1rem;margin-bottom:0.5rem">Upload Dance Video</div>
+        <div style="font-size:0.65rem;color:var(--muted)">Motion will be captured automatically</div>
+      </div>
+      <video id="videoElement" controls></video>
+      <canvas id="videoCanvas"></canvas>
+      
+      <div class="video-controls" style="display:none" id="videoControls">
+        <button class="video-btn" id="recordBtn" onclick="toggleRecording()">● START CAPTURE</button>
+        <button class="video-btn" onclick="resetVideo()">↻ RESET</button>
+      </div>
+    </div>
+
+    <!-- 3D Viewport -->
+    <div class="viewport" id="viewport">
+      <div class="viewport-grid" id="vpGrid"></div>
+      <canvas id="threeCanvas"></canvas>
+
+      <div class="viewport-hud">
+        <div class="hud-chip">FRAME <span id="hudFrame">0</span> / <span id="hudTotal">0</span></div>
+        <div class="hud-chip" id="hudFPS">RENDER <span>--</span> FPS</div>
+      </div>
+
+      <div class="viewport-controls">
+        <button class="vp-btn" title="Reset Camera" onclick="resetCamera()">⟳</button>
+        <button class="vp-btn" title="Screenshot" onclick="takeScreenshot()">📷</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL: VRM Model -->
+  <div class="panel right">
+    <div class="panel-head">// VRM Model</div>
+    <div class="panel-scroll">
+
+      <div>
+        <div class="section-label">3D Model</div>
+        <div class="upload-zone" id="vrmZone" onclick="document.getElementById('vrmFile').click()">
+          <div class="upload-icon">🤖</div>
+          <div class="upload-label">Upload VRM Model</div>
+          <div class="upload-sub">.vrm file</div>
+          <div class="upload-filename" id="vrmName"></div>
+        </div>
+        <input type="file" id="vrmFile" accept=".vrm">
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="section-label">Model Info</div>
+        <div class="info-grid">
+          <div class="info-chip">
+            <div class="ic-label">Bones</div>
+            <div class="ic-val accent" id="modelBones">—</div>
+          </div>
+          <div class="info-chip">
+            <div class="ic-label">Status</div>
+            <div class="ic-val green" id="modelStatus">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="section-label">Scene Options</div>
+        <div class="toggle-row">
+          <span class="toggle-label">Show Grid</span>
+          <button class="toggle on" id="toggleGrid" onclick="toggleScene('grid', this)"></button>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Show Skeleton</span>
+          <button class="toggle" id="toggleSkel" onclick="toggleScene('skeleton', this)"></button>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Wireframe</span>
+          <button class="toggle" id="toggleWire" onclick="toggleScene('wireframe', this)"></button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="section-label">Lighting</div>
+        <div class="control-row">
+          <span class="control-label">Ambient</span>
+          <input type="range" min="0" max="3" step="0.05" value="0.8" oninput="setLight('ambient', this.value); this.nextElementSibling.textContent = parseFloat(this.value).toFixed(2)">
+          <span class="control-value">0.80</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Directional</span>
+          <input type="range" min="0" max="4" step="0.05" value="1.2" oninput="setLight('dir', this.value); this.nextElementSibling.textContent = parseFloat(this.value).toFixed(2)">
+          <span class="control-value">1.20</span>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="section-label">Export</div>
+        <button class="action-btn ghost" onclick="takeScreenshot()">📷 Screenshot</button>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- THREE.JS + VRM -->
+<script async src="https://cdn.jsdelivr.net/npm/es-module-shims@1.10.0/dist/es-module-shims.min.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.176.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.176.0/examples/jsm/",
+    "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+// ===== GLOBALS =====
+let scene, camera, renderer, clock;
+let vrmModel = null;
+let ambientLight, dirLight, gridHelper, skeletonHelper;
+let isPlaying = false;
+let currentFrame = 0;
+let totalFrames = 0;
+let frameData = [];
+let frameTime = 1/30;
+let boneToVRM = {};
+
+// Motion capture state
+let pose = null;
+let isRecording = false;
+let motionData = [];
+let captureFrameCount = 0;
+let captureStartTime = 0;
+let lastFrameTime = 0;
+let captureFPS = 0;
+
+// Settings
+let motionScale = 0.01;
+let motionSmoothing = 0.5;
+let heightOffset = 0;
+
+// MediaPipe Pose
+const videoElement = document.getElementById('videoElement');
+const canvasElement = document.getElementById('videoCanvas');
+const canvasCtx = canvasElement.getContext('2d');
+
+// Bone mapping
+const LANDMARK_NAMES = [
+  'nose', 'left_eye_inner', 'left_eye', 'left_eye_outer',
+  'right_eye_inner', 'right_eye', 'right_eye_outer',
+  'left_ear', 'right_ear', 'mouth_left', 'mouth_right',
+  'left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow',
+  'left_wrist', 'right_wrist', 'left_pinky', 'right_pinky',
+  'left_index', 'right_index', 'left_thumb', 'right_thumb',
+  'left_hip', 'right_hip', 'left_knee', 'right_knee',
+  'left_ankle', 'right_ankle', 'left_heel', 'right_heel',
+  'left_foot_index', 'right_foot_index'
+];
+
+const MEDIAPIPE_TO_VRM = {
+  'left_shoulder': 'leftUpperArm',
+  'right_shoulder': 'rightUpperArm',
+  'left_elbow': 'leftLowerArm',
+  'right_elbow': 'rightLowerArm',
+  'left_wrist': 'leftHand',
+  'right_wrist': 'rightHand',
+  'left_hip': 'leftUpperLeg',
+  'right_hip': 'rightUpperLeg',
+  'left_knee': 'leftLowerLeg',
+  'right_knee': 'rightLowerLeg',
+  'left_ankle': 'leftFoot',
+  'right_ankle': 'rightFoot',
+  'nose': 'head'
+};
+
+// Expose to global
+window.toggleRecording = toggleRecording;
+window.resetVideo = resetVideo;
+window.applyMotionToVRM = applyMotionToVRM;
+window.downloadBVH = downloadBVH;
+window.downloadJSON = downloadJSON;
+window.toggleScene = toggleScene;
+window.setLight = setLight;
+window.resetCamera = resetCamera;
+window.takeScreenshot = takeScreenshot;
+window.motionScale = motionScale;
+window.motionSmoothing = motionSmoothing;
+window.heightOffset = heightOffset;
+
+// ===== INIT THREE.JS =====
+async function initThree() {
+  setLoadingMsg('INITIALISING 3D ENGINE...');
+
+  const canvas = document.getElementById('threeCanvas');
+  const vp = document.getElementById('viewport');
+
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0a0f);
+  scene.fog = new THREE.Fog(0x0a0a0f, 15, 40);
+
+  camera = new THREE.PerspectiveCamera(45, vp.clientWidth / vp.clientHeight, 0.1, 100);
+  camera.position.set(0, 1.5, 4);
+  camera.lookAt(0, 1, 0);
+
+  clock = new THREE.Clock();
+
+  // Lights
+  ambientLight = new THREE.AmbientLight(0x8888cc, 0.8);
+  scene.add(ambientLight);
+
+  dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+  dirLight.position.set(3, 6, 3);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.width = 2048;
+  dirLight.shadow.mapSize.height = 2048;
+  scene.add(dirLight);
+
+  const rimLight = new THREE.DirectionalLight(0x7c6af7, 0.4);
+  rimLight.position.set(-3, 2, -3);
+  scene.add(rimLight);
+
+  // Grid
+  gridHelper = new THREE.GridHelper(20, 20, 0x1e1e32, 0x14141f);
+  scene.add(gridHelper);
+
+  // Floor
+  const floorGeo = new THREE.PlaneGeometry(20, 20);
+  const floorMat = new THREE.ShadowMaterial({ opacity: 0.35 });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  setupOrbitControls();
+  startRenderLoop();
+  handleResize();
+  window.addEventListener('resize', handleResize);
+
+  setLoadingMsg('LOADING MEDIAPIPE...');
+  await initMediaPipe();
+
+  setLoadingMsg('READY');
+  setTimeout(() => document.getElementById('loadingScreen').classList.add('done'), 600);
+}
+
+function setLoadingMsg(msg) {
+  document.getElementById('loadingMsg').textContent = msg;
+}
+
+// ===== ORBIT CONTROLS =====
+let isDragging = false, lastMouse = {x:0, y:0};
+let orbitTheta = 0, orbitPhi = Math.PI/4, orbitRadius = 4;
+let orbitTarget = new THREE.Vector3(0, 1, 0);
+
+function setupOrbitControls() {
+  const canvas = document.getElementById('threeCanvas');
+  canvas.addEventListener('mousedown', e => { isDragging = true; lastMouse = {x:e.clientX, y:e.clientY}; });
+  window.addEventListener('mouseup', () => isDragging = false);
+  window.addEventListener('mousemove', e => {
+    if (!isDragging) return;
+    const dx = (e.clientX - lastMouse.x) * 0.005;
+    const dy = (e.clientY - lastMouse.y) * 0.005;
+    orbitTheta -= dx;
+    orbitPhi = Math.max(0.1, Math.min(Math.PI - 0.1, orbitPhi + dy));
+    lastMouse = {x:e.clientX, y:e.clientY};
+    updateCamera();
+  });
+  canvas.addEventListener('wheel', e => {
+    orbitRadius = Math.max(0.5, Math.min(20, orbitRadius + e.deltaY * 0.005));
+    updateCamera();
+  });
+  updateCamera();
+}
+
+function updateCamera() {
+  camera.position.set(
+    orbitTarget.x + orbitRadius * Math.sin(orbitPhi) * Math.sin(orbitTheta),
+    orbitTarget.y + orbitRadius * Math.cos(orbitPhi),
+    orbitTarget.z + orbitRadius * Math.sin(orbitPhi) * Math.cos(orbitTheta)
+  );
+  camera.lookAt(orbitTarget);
+}
+
+function resetCamera() { 
+  orbitTheta=0; 
+  orbitPhi=Math.PI/4; 
+  orbitRadius=4; 
+  orbitTarget.set(0,1,0); 
+  updateCamera(); 
+}
+
+function handleResize() {
+  const vp = document.getElementById('viewport');
+  const w = vp.clientWidth, h = vp.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+// ===== RENDER LOOP =====
+function startRenderLoop() {
+  function loop() {
+    requestAnimationFrame(loop);
+    const delta = clock.getDelta();
+
+    if (vrmModel) {
+      if (isPlaying && frameData.length > 0) {
+        currentFrame = (currentFrame + 1) % totalFrames;
+        applyFrameToVRM(Math.floor(currentFrame));
+      }
+      vrmModel.update(delta);
+    }
+
+    renderer.render(scene, camera);
+  }
+  loop();
+}
+
+// ===== MEDIAPIPE =====
+async function initMediaPipe() {
+  pose = new Pose({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+  });
+
+  pose.setOptions({
+    modelComplexity: 1,
+    smoothLandmarks: true,
+    enableSegmentation: false,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  });
+
+  pose.onResults(onPoseResults);
+}
+
+function onPoseResults(results) {
+  if (!results || !results.image) return;
+
+  canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+  
+  try {
+    canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+  } catch (error) {
+    return;
+  }
+
+  if (results.poseLandmarks) {
+    drawConnectors(canvasCtx, results.poseLandmarks, POSE_CONNECTIONS, {color: '#00ffff', lineWidth: 3});
+    drawLandmarks(canvasCtx, results.poseLandmarks, {color: '#ff0055', radius: 4});
+
+    if (isRecording) {
+      recordFrame(results.poseLandmarks);
+    }
+  }
+}
+
+function recordFrame(landmarks) {
+  const currentTime = Date.now();
+  const timestamp = (currentTime - captureStartTime) / 1000;
+
+  if (lastFrameTime > 0) {
+    const frameDelta = currentTime - lastFrameTime;
+    captureFPS = Math.round(1000 / frameDelta);
+    document.getElementById('captureFPS').textContent = captureFPS;
+  }
+  lastFrameTime = currentTime;
+
+  motionData.push({
+    timestamp: timestamp,
+    landmarks: landmarks.map((landmark, index) => ({
+      name: LANDMARK_NAMES[index],
+      x: landmark.x,
+      y: landmark.y,
+      z: landmark.z,
+      visibility: landmark.visibility
+    }))
+  });
+
+  captureFrameCount++;
+  document.getElementById('captureFrames').textContent = captureFrameCount;
+  document.getElementById('captureDuration').textContent = timestamp.toFixed(1) + 's';
+}
+
+// ===== VIDEO UPLOAD =====
+document.getElementById('videoFile').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const url = URL.createObjectURL(file);
+  videoElement.src = url;
+  videoElement.style.display = 'block';
+  canvasElement.style.display = 'block';
+  document.getElementById('videoPlaceholder').style.display = 'none';
+  document.getElementById('videoControls').style.display = 'flex';
+
+  document.getElementById('videoZone').classList.add('loaded');
+  document.getElementById('videoName').textContent = file.name;
+  document.getElementById('videoDot').classList.add('ok');
+  document.getElementById('videoStatus').textContent = file.name.split('.')[0];
+
+  videoElement.onloadedmetadata = () => {
+    canvasElement.width = videoElement.videoWidth;
+    canvasElement.height = videoElement.videoHeight;
+    
+    videoElement.play().then(() => {
+      toast('Video loaded successfully', 'ok');
+    }).catch(err => {
+      console.error('Error playing video:', err);
+      toast('Error playing video', 'err');
+    });
+  };
+
+  videoElement.onplay = async function() {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    
+    async function processFrame() {
+      if (!videoElement.paused && !videoElement.ended) {
+        try {
+          await pose.send({image: videoElement});
+        } catch (error) {
+          console.error('Pose detection error:', error);
+        }
+        requestAnimationFrame(processFrame);
+      }
+    }
+    processFrame();
+  };
+});
+
+function toggleRecording() {
+  if (!isRecording) {
+    // Start recording
+    isRecording = true;
+    motionData = [];
+    captureFrameCount = 0;
+    captureStartTime = Date.now();
+    lastFrameTime = 0;
+
+    document.getElementById('recordBtn').textContent = '■ STOP CAPTURE';
+    document.getElementById('recordBtn').classList.add('recording');
+    document.getElementById('captureStatus').textContent = 'RECORDING';
+    document.getElementById('motionDot').classList.add('recording');
+
+    toast('Started motion capture', 'ok');
+  } else {
+    // Stop recording
+    isRecording = false;
+    document.getElementById('recordBtn').textContent = '● START CAPTURE';
+    document.getElementById('recordBtn').classList.remove('recording');
+    document.getElementById('captureStatus').textContent = 'COMPLETE';
+    document.getElementById('motionDot').classList.remove('recording');
+    document.getElementById('motionDot').classList.add('ok');
+    document.getElementById('motionStatus').textContent = `${captureFrameCount} frames`;
+
+    document.getElementById('applyMotionBtn').disabled = false;
+    document.getElementById('downloadBVHBtn').disabled = false;
+    document.getElementById('downloadJSONBtn').disabled = false;
+
+    toast(`Captured ${captureFrameCount} frames`, 'ok');
+  }
+}
+
+function resetVideo() {
+  videoElement.currentTime = 0;
+  videoElement.play();
+}
+
+// ===== VRM LOADING =====
+document.getElementById('vrmFile').addEventListener('change', async function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  toast('Loading VRM model...');
+
+  const url = URL.createObjectURL(file);
+
+  if (vrmModel) {
+    scene.remove(vrmModel.scene);
+    vrmModel = null;
+  }
+
+  try {
+    const loader = new GLTFLoader();
+    loader.register(parser => new VRMLoaderPlugin(parser));
+
+    loader.load(url, gltf => {
+      vrmModel = gltf.userData.vrm;
+      if (!vrmModel) {
+        toast('Not a valid VRM file', 'err');
+        return;
+      }
+
+      VRMUtils.removeUnnecessaryVertices(gltf.scene);
+      VRMUtils.removeUnnecessaryJoints(gltf.scene);
+
+      vrmModel.scene.traverse(obj => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      });
+
+      scene.add(vrmModel.scene);
+
+      document.getElementById('vrmZone').classList.add('loaded');
+      document.getElementById('vrmName').textContent = file.name;
+      document.getElementById('vrmDot').classList.add('ok');
+      document.getElementById('vrmStatus').textContent = file.name.split('.')[0];
+
+      // Count bones
+      let boneCount = 0;
+      vrmModel.scene.traverse(obj => {
+        if (obj.isBone) boneCount++;
+      });
+      document.getElementById('modelBones').textContent = boneCount;
+      document.getElementById('modelStatus').textContent = 'Ready';
+
+      toast('VRM loaded: ' + file.name, 'ok');
+      resetCamera();
+
+      if (motionData.length > 0) {
+        buildBoneMapping();
+      }
+    }, undefined, err => {
+      toast('VRM load error: ' + (err.message || err), 'err');
+    });
+  } catch(e) {
+    toast('Error: ' + e.message, 'err');
+  }
+});
+
+// ===== MOTION APPLICATION =====
+function buildBoneMapping() {
+  boneToVRM = {};
+  if (!vrmModel) return;
+
+  Object.entries(MEDIAPIPE_TO_VRM).forEach(([mpName, vrmName]) => {
+    try {
+      const node = vrmModel.humanoid.getBoneNode(vrmName);
+      if (node) {
+        boneToVRM[mpName] = { node, vrmName };
+      }
+    } catch(e) {}
+  });
+
+  toast(`Mapped ${Object.keys(boneToVRM).length} bones`);
+}
+
+function applyMotionToVRM() {
+  if (!vrmModel) {
+    toast('Load a VRM model first', 'err');
+    return;
+  }
+
+  if (motionData.length === 0) {
+    toast('Capture motion first', 'err');
+    return;
+  }
+
+  buildBoneMapping();
+  
+  // Convert MediaPipe data to frame format
+  frameData = motionData.map(frame => {
+    const landmarks = frame.landmarks;
+    const frameObj = {};
+
+    // Calculate bone rotations from landmark positions
+    landmarks.forEach(lm => {
+      if (MEDIAPIPE_TO_VRM[lm.name]) {
+        frameObj[lm.name] = {
+          x: lm.x,
+          y: lm.y,
+          z: lm.z,
+          visibility: lm.visibility
+        };
+      }
+    });
+
+    return frameObj;
+  });
+
+  totalFrames = frameData.length;
+  currentFrame = 0;
+  frameTime = 1/captureFPS;
+  isPlaying = true;
+
+  document.getElementById('hudTotal').textContent = totalFrames;
+
+  toast('Motion applied to VRM!', 'ok');
+}
+
+function applyFrameToVRM(fi) {
+  if (!vrmModel || !frameData[fi]) return;
+  const frame = frameData[fi];
+
+  // Apply simple position-based IK-like system
+  Object.entries(boneToVRM).forEach(([landmarkName, { node }]) => {
+    const data = frame[landmarkName];
+    if (!data) return;
+
+    // Simple rotation based on position deltas
+    const targetPos = new THREE.Vector3(
+      (data.x - 0.5) * motionScale * 10,
+      (1 - data.y) * motionScale * 10 + heightOffset,
+      data.z * motionScale * 10
+    );
+
+    // Smoothly interpolate
+    node.position.lerp(targetPos, motionSmoothing);
+  });
+
+  document.getElementById('hudFrame').textContent = fi;
+}
+
+// ===== EXPORT =====
+function downloadBVH() {
+  if (motionData.length === 0) {
+    toast('No motion data to export', 'err');
+    return;
+  }
+
+  const bvhContent = generateBVH(motionData);
+  const blob = new Blob([bvhContent], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `motion_capture_${Date.now()}.bvh`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  toast('BVH file downloaded', 'ok');
+}
+
+function downloadJSON() {
+  if (motionData.length === 0) {
+    toast('No motion data to export', 'err');
+    return;
+  }
+
+  const jsonContent = JSON.stringify({
+    version: '1.0',
+    fps: captureFPS,
+    totalFrames: motionData.length,
+    duration: motionData[motionData.length - 1].timestamp,
+    frames: motionData
+  }, null, 2);
+
+  const blob = new Blob([jsonContent], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `motion_capture_${Date.now()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  toast('JSON file downloaded', 'ok');
+}
+
+function generateBVH(data) {
+  const fps = captureFPS || 30;
+  const frameTime = 1.0 / fps;
+
+  let bvh = 'HIERARCHY\n';
+  bvh += 'ROOT Hips\n{\n';
+  bvh += '  OFFSET 0.0 0.0 0.0\n';
+  bvh += '  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation\n';
+  bvh += '  JOINT Spine\n  {\n    OFFSET 0.0 10.0 0.0\n    CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '    JOINT Neck\n    {\n      OFFSET 0.0 10.0 0.0\n      CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '      JOINT Head\n      {\n        OFFSET 0.0 5.0 0.0\n        CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '        End Site\n        {\n          OFFSET 0.0 5.0 0.0\n        }\n      }\n    }\n';
+  
+  // Arms
+  bvh += '    JOINT LeftShoulder\n    {\n      OFFSET -8.0 8.0 0.0\n      CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '      JOINT LeftElbow\n      {\n        OFFSET -10.0 0.0 0.0\n        CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '        JOINT LeftWrist\n        {\n          OFFSET -10.0 0.0 0.0\n          CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '          End Site\n          {\n            OFFSET -5.0 0.0 0.0\n          }\n        }\n      }\n    }\n';
+  
+  bvh += '    JOINT RightShoulder\n    {\n      OFFSET 8.0 8.0 0.0\n      CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '      JOINT RightElbow\n      {\n        OFFSET 10.0 0.0 0.0\n        CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '        JOINT RightWrist\n        {\n          OFFSET 10.0 0.0 0.0\n          CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '          End Site\n          {\n            OFFSET 5.0 0.0 0.0\n          }\n        }\n      }\n    }\n  }\n';
+  
+  // Legs
+  bvh += '  JOINT LeftHip\n  {\n    OFFSET -5.0 0.0 0.0\n    CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '    JOINT LeftKnee\n    {\n      OFFSET 0.0 -15.0 0.0\n      CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '      JOINT LeftAnkle\n      {\n        OFFSET 0.0 -15.0 0.0\n        CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '        End Site\n        {\n          OFFSET 0.0 -3.0 3.0\n        }\n      }\n    }\n  }\n';
+  
+  bvh += '  JOINT RightHip\n  {\n    OFFSET 5.0 0.0 0.0\n    CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '    JOINT RightKnee\n    {\n      OFFSET 0.0 -15.0 0.0\n      CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '      JOINT RightAnkle\n      {\n        OFFSET 0.0 -15.0 0.0\n        CHANNELS 3 Zrotation Xrotation Yrotation\n';
+  bvh += '        End Site\n        {\n          OFFSET 0.0 -3.0 3.0\n        }\n      }\n    }\n  }\n}\n\n';
+
+  bvh += 'MOTION\n';
+  bvh += `Frames: ${data.length}\n`;
+  bvh += `Frame Time: ${frameTime.toFixed(6)}\n`;
+
+  for (let frame of data) {
+    const landmarks = frame.landmarks;
+    const leftHip = landmarks.find(l => l.name === 'left_hip') || {x:0, y:0, z:0};
+    const rightHip = landmarks.find(l => l.name === 'right_hip') || {x:0, y:0, z:0};
+    
+    const hipX = ((leftHip.x + rightHip.x) / 2) * 100;
+    const hipY = ((1 - (leftHip.y + rightHip.y) / 2)) * 100;
+    const hipZ = ((leftHip.z + rightHip.z) / 2) * 100;
+    
+    let frameData = `${hipX.toFixed(6)} ${hipY.toFixed(6)} ${hipZ.toFixed(6)} `;
+    frameData += '0.0 0.0 0.0 ' .repeat(16); // Placeholder rotations
+    bvh += frameData.trim() + '\n';
+  }
+
+  return bvh;
+}
+
+// ===== UI FUNCTIONS =====
+function toggleScene(type, btn) {
+  btn.classList.toggle('on');
+  const on = btn.classList.contains('on');
+  
+  if (type === 'grid' && gridHelper) {
+    gridHelper.visible = on;
+  } else if (type === 'skeleton') {
+    if (on && vrmModel) {
+      skeletonHelper = new THREE.SkeletonHelper(vrmModel.scene);
+      scene.add(skeletonHelper);
+    } else if (skeletonHelper) {
+      scene.remove(skeletonHelper);
+      skeletonHelper = null;
+    }
+  } else if (type === 'wireframe' && vrmModel) {
+    vrmModel.scene.traverse(o => {
+      if (o.isMesh && o.material) o.material.wireframe = on;
+    });
+  }
+}
+
+function setLight(type, val) {
+  if (type === 'ambient') ambientLight.intensity = parseFloat(val);
+  else if (type === 'dir') dirLight.intensity = parseFloat(val);
+}
+
+function takeScreenshot() {
+  renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/png');
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'vrm_mocap_' + Date.now() + '.png';
+  a.click();
+  toast('Screenshot saved!', 'ok');
+}
+
+function toast(msg, type = '') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (type ? ' ' + type : '');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+// ===== START =====
+window.addEventListener('DOMContentLoaded', initThree);
+</script>
+</body>
+</html>

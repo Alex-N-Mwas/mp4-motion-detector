@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Studio Pro AI Mocap</title>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+  <style>
+    body { background:#111; color:white; font-family:Arial; text-align:center; }
+    button { padding:10px 20px; margin:10px; background:#4f46e5; color:white; border:none; cursor:pointer; }
+  </style>
+</head>
+<body>
+
+<h2>🔥 Studio Pro AI Mocap</h2>
+
+<input type="file" id="videoInput" accept="video/*">
+<br>
+<button onclick="exportBVH()">Export BVH</button>
+
+<video id="video" style="display:none"></video>
+
+<script>
+
+// ===============================
+// GLOBALS
+// ===============================
+
+let poseDetector;
+let video = document.getElementById("video");
+let frameData = [];
+let frameTime = 1/30;
+
+// ===============================
+// ADVANCED SMOOTHING
+// ===============================
+
+const SMOOTH = 0.6;
+const VELOCITY_DAMP = 0.85;
+
+let prev = null;
+let velocity = null;
+
+function smoothLandmarks(current){
+
+  if (!prev){
+    prev = current;
+    velocity = current.map(()=>({x:0,y:0,z:0}));
+    return current;
+  }
+
+  return current.map((lm,i)=>{
+
+    velocity[i].x = (lm.x - prev[i].x) * VELOCITY_DAMP;
+    velocity[i].y = (lm.y - prev[i].y) * VELOCITY_DAMP;
+    velocity[i].z = (lm.z - prev[i].z) * VELOCITY_DAMP;
+
+    const smoothed = {
+      x: prev[i].x * SMOOTH + lm.x * (1-SMOOTH) + velocity[i].x,
+      y: prev[i].y * SMOOTH + lm.y * (1-SMOOTH) + velocity[i].y,
+      z: prev[i].z * SMOOTH + lm.z * (1-SMOOTH) + velocity[i].z,
+    };
+
+    prev[i] = smoothed;
+    return smoothed;
+  });
+}
+
+// ===============================
+// STABLE IK
+// ===============================
+
+function boneRotation(a,b){
+
+  const dir = new THREE.Vector3(
+    b.x - a.x,
+    b.y - a.y,
+    b.z - a.z
+  ).normalize();
+
+  const base = new THREE.Vector3(0,1,0);
+  const quat = new THREE.Quaternion().setFromUnitVectors(base,dir);
+  const euler = new THREE.Euler().setFromQuaternion(quat);
+
+  return {
+    Xrotation: THREE.MathUtils.radToDeg(euler.x),
+    Yrotation: THREE.MathUtils.radToDeg(euler.y),
+    Zrotation: THREE.MathUtils.radToDeg(euler.z)
+  };
+}
+
+// ===============================
+// FOOT LOCK
+// ===============================
+
+let lockedFeet = { left:null, right:null };
+
+function applyFootLock(frame){
+
+  const threshold = 1;
+
+  if (Math.abs(frame.LeftLeg.Xrotation) < threshold){
+    if (!lockedFeet.left) lockedFeet.left = {...frame.LeftUpLeg};
+    frame.LeftUpLeg = lockedFeet.left;
+  } else lockedFeet.left = null;
+
+  if (Math.abs(frame.RightLeg.Xrotation) < threshold){
+    if (!lockedFeet.right) lockedFeet.right = {...frame.RightUpLeg};
+    frame.RightUpLeg = lockedFeet.right;
+  } else lockedFeet.right = null;
+
+  return frame;
+}
+
+// ===============================
+// BUILD HUMANOID FRAME
+// ===============================
+
+function buildFrame(lm){
+
+  let frame = {
+
+    Hips:{
+      Xposition: lm[23].x*100,
+      Yposition: lm[23].y*100,
+      Zposition: lm[23].z*100,
+      Xrotation:0,Yrotation:0,Zrotation:0
+    },
+
+    Spine: boneRotation(lm[23], lm[11]),
+    LeftArm: boneRotation(lm[11], lm[13]),
+    RightArm: boneRotation(lm[12], lm[14]),
+    LeftUpLeg: boneRotation(lm[23], lm[25]),
+    RightUpLeg: boneRotation(lm[24], lm[26]),
+    LeftLeg: boneRotation(lm[25], lm[27]),
+    RightLeg: boneRotation(lm[26], lm[28])
+  };
+
+  return applyFootLock(frame);
+}
+
+// ===============================
+// INIT MEDIAPIPE
+// ===============================
+
+async function initPose(){
+
+  poseDetector = new Pose({
+    locateFile:file=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+  });
+
+  poseDetector.setOptions({
+    modelComplexity:1,
+    smoothLandmarks:true,
+    minDetectionConfidence:0.5,
+    minTrackingConfidence:0.5
+  });
+
+  poseDetector.onResults(results=>{
+
+    if(!results.poseLandmarks) return;
+
+    const lm = smoothLandmarks(results.poseLandmarks);
+    const frame = buildFrame(lm);
+    frameData.push(frame);
+  });
+}
+
+// ===============================
+// VIDEO LOAD
+// ===============================
+
+document.getElementById("videoInput").addEventListener("change", async (e)=>{
+
+  const file = e.target.files[0];
+  if(!file) return;
+
+  if(!poseDetector) await initPose();
+
+  frameData = [];
+  prev = null;
+
+  video.src = URL.createObjectURL(file);
+
+  video.onloadeddata = async ()=>{
+
+    video.play();
+
+    while(!video.ended){
+      await poseDetector.send({image:video});
+      await new Promise(r=>requestAnimationFrame(r));
+    }
+
+    alert("Processing Complete! Frames: "+frameData.length);
+  };
+});
+
+// ===============================
+// BVH EXPORT
+// ===============================
+
+function exportBVH(){
+
+let header = `HIERARCHY
+ROOT Hips
+{
+  OFFSET 0 0 0
+  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation
+  JOINT Spine
+  {
+    OFFSET 0 10 0
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    JOINT LeftArm
+    {
+      OFFSET 5 10 0
+      CHANNELS 3 Zrotation Xrotation Yrotation
+    }
+    JOINT RightArm
+    {
+      OFFSET -5 10 0
+      CHANNELS 3 Zrotation Xrotation Yrotation
+    }
+    JOINT LeftUpLeg
+    {
+      OFFSET 5 -10 0
+      CHANNELS 3 Zrotation Xrotation Yrotation
+      JOINT LeftLeg
+      {
+        OFFSET 0 -10 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+      }
+    }
+    JOINT RightUpLeg
+    {
+      OFFSET -5 -10 0
+      CHANNELS 3 Zrotation Xrotation Yrotation
+      JOINT RightLeg
+      {
+        OFFSET 0 -10 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+      }
+    }
+  }
+}
+MOTION
+Frames: ${frameData.length}
+Frame Time: ${frameTime}
+`;
+
+let body = "";
+
+frameData.forEach(f=>{
+body += `
+${f.Hips.Xposition} ${f.Hips.Yposition} ${f.Hips.Zposition}
+${f.Spine.Zrotation} ${f.Spine.Xrotation} ${f.Spine.Yrotation}
+${f.LeftArm.Zrotation} ${f.LeftArm.Xrotation} ${f.LeftArm.Yrotation}
+${f.RightArm.Zrotation} ${f.RightArm.Xrotation} ${f.RightArm.Yrotation}
+${f.LeftUpLeg.Zrotation} ${f.LeftUpLeg.Xrotation} ${f.LeftUpLeg.Yrotation}
+${f.LeftLeg.Zrotation} ${f.LeftLeg.Xrotation} ${f.LeftLeg.Yrotation}
+${f.RightUpLeg.Zrotation} ${f.RightUpLeg.Xrotation} ${f.RightUpLeg.Yrotation}
+${f.RightLeg.Zrotation} ${f.RightLeg.Xrotation} ${f.RightLeg.Yrotation}`;
+});
+
+const blob = new Blob([header+body],{type:"text/plain"});
+const link = document.createElement("a");
+link.href = URL.createObjectURL(blob);
+link.download = "studio_pro_motion.bvh";
+link.click();
+}
+
+</script>
+</body>
+</html>

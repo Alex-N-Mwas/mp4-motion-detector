@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>ULTRA VRM AI MOCAP STUDIO</title>
+
+<style>
+body {
+  margin:0;
+  background:#0a0a0f;
+  color:white;
+  font-family:Arial;
+  text-align:center;
+}
+canvas { border:1px solid cyan; }
+button {
+  margin:5px;
+  padding:10px 15px;
+  background:#00ffff22;
+  border:1px solid cyan;
+  color:white;
+  cursor:pointer;
+}
+</style>
+</head>
+<body>
+
+<h2>🔥 ULTRA VRM AI MOCAP STUDIO</h2>
+
+<input type="file" id="vrmUpload" accept=".vrm">
+<input type="file" id="videoUpload" accept="video/*">
+
+<br>
+<button onclick="startRecording()">🎬 Start Recording</button>
+<button onclick="stopRecording()">⏹ Stop</button>
+<button onclick="downloadBVH()">💾 Download BVH</button>
+<button onclick="exportGLB()">📦 Export GLB</button>
+
+<br><br>
+
+<video id="video" width="640" style="display:none;"></video>
+<canvas id="canvas" width="640" height="480"></canvas>
+
+<script type="module">
+
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.158/build/three.module.js";
+import { GLTFLoader } from "https://cdn.jsdelivr.net/npm/three@0.158/examples/jsm/loaders/GLTFLoader.js";
+import { GLTFExporter } from "https://cdn.jsdelivr.net/npm/three@0.158/examples/jsm/exporters/GLTFExporter.js";
+import { VRMLoaderPlugin } from "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@2.0.0/lib/three-vrm.module.js";
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 640/480, 0.1, 1000);
+camera.position.set(0,1.4,3);
+
+const renderer = new THREE.WebGLRenderer({canvas:document.getElementById("canvas"), alpha:true});
+renderer.setSize(640,480);
+
+const light = new THREE.DirectionalLight(0xffffff,1);
+light.position.set(1,2,3);
+scene.add(light);
+
+let currentVRM = null;
+let recording = false;
+let recordedFrames = [];
+let mixer = null;
+let clock = new THREE.Clock();
+
+
+// ===============================
+// LOAD VRM
+// ===============================
+document.getElementById("vrmUpload").addEventListener("change", async e=>{
+  const file = e.target.files[0];
+  const loader = new GLTFLoader();
+  loader.register(parser => new VRMLoaderPlugin(parser));
+
+  loader.load(URL.createObjectURL(file), gltf=>{
+    currentVRM = gltf.userData.vrm;
+    scene.add(currentVRM.scene);
+  });
+});
+
+
+// ===============================
+// MEDIAPIPE SETUP
+// ===============================
+let pose;
+async function initPose(){
+  await import("https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js");
+
+  pose = new Pose({
+    locateFile:(file)=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+  });
+
+  pose.setOptions({
+    modelComplexity:1,
+    smoothLandmarks:true
+  });
+
+  pose.onResults(onPoseResults);
+}
+initPose();
+
+
+// ===============================
+// VIDEO PROCESSING
+// ===============================
+const video = document.getElementById("video");
+
+document.getElementById("videoUpload").addEventListener("change", e=>{
+  const file = e.target.files[0];
+  video.src = URL.createObjectURL(file);
+  video.play();
+  processVideo();
+});
+
+async function processVideo(){
+  async function loop(){
+    if(video.paused || video.ended) return;
+    await pose.send({image:video});
+    requestAnimationFrame(loop);
+  }
+  loop();
+}
+
+
+// ===============================
+// POSE TO VRM ROTATION (REAL 3D)
+// ===============================
+function applyRotation(boneName, a, b){
+  if(!currentVRM) return;
+  const bone = currentVRM.humanoid.getNormalizedBoneNode(boneName);
+  if(!bone) return;
+
+  const v1 = new THREE.Vector3(0,1,0);
+  const v2 = new THREE.Vector3(
+    b.x - a.x,
+    b.y - a.y,
+    b.z - a.z
+  ).normalize();
+
+  const q = new THREE.Quaternion().setFromUnitVectors(v1,v2);
+  bone.quaternion.slerp(q,0.5);
+
+  if(recording){
+    recordedFrames.push({
+      bone:boneName,
+      x:q.x, y:q.y, z:q.z, w:q.w
+    });
+  }
+}
+
+function onPoseResults(results){
+  if(!results.poseLandmarks) return;
+
+  const lm = results.poseLandmarks;
+
+  applyRotation("LeftUpperArm", lm[11], lm[13]);
+  applyRotation("RightUpperArm", lm[12], lm[14]);
+  applyRotation("LeftUpperLeg", lm[23], lm[25]);
+  applyRotation("RightUpperLeg", lm[24], lm[26]);
+}
+
+
+// ===============================
+// RECORDING
+// ===============================
+window.startRecording = ()=>{
+  recordedFrames = [];
+  recording = true;
+  alert("Recording Started");
+};
+
+window.stopRecording = ()=>{
+  recording = false;
+  alert("Recording Stopped");
+};
+
+
+// ===============================
+// BVH EXPORT
+// ===============================
+window.downloadBVH = ()=>{
+  let text = "HIERARCHY\nROOT Hips\n{\nOFFSET 0 0 0\nCHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation\n}\nMOTION\n";
+  text += "Frames: "+recordedFrames.length+"\nFrame Time: 0.0333333\n";
+
+  recordedFrames.forEach(f=>{
+    text += `0 0 0 ${f.x*100} ${f.y*100} ${f.z*100}\n`;
+  });
+
+  const blob = new Blob([text],{type:"text/plain"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "ultra_mocap.bvh";
+  a.click();
+};
+
+
+// ===============================
+// GLB EXPORT
+// ===============================
+window.exportGLB = ()=>{
+  if(!currentVRM) return;
+
+  const exporter = new GLTFExporter();
+  exporter.parse(
+    currentVRM.scene,
+    result=>{
+      const blob = new Blob([result],{type:"model/gltf-binary"});
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "animated_model.glb";
+      a.click();
+    },
+    {binary:true}
+  );
+};
+
+
+// ===============================
+function animate(){
+  requestAnimationFrame(animate);
+  renderer.render(scene,camera);
+}
+animate();
+
+</script>
+</body>
+</html>
